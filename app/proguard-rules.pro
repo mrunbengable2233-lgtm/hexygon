@@ -1,11 +1,20 @@
 -keepattributes SourceFile,LineNumberTable
 
--keepnames class ** implements com.github.zly2006.zhihu.data.Feed$Target
-# 保留持久化偏好和数据库值使用的应用枚举名称。
--keep enum com.github.zly2006.zhihu.** {
+# 仅保留运行期经由 valueOf(String) 解析的持久化枚举字段，其余应用枚举交给 R8 拆箱优化。
+-keepclassmembers enum com.github.zly2006.zhihu.viewmodel.filter.KeywordScope {
     <fields>;
-    public static **[] values();
-    public static ** valueOf(java.lang.String);
+}
+-keepclassmembers enum com.github.zly2006.zhihu.viewmodel.filter.KeywordType {
+    <fields>;
+}
+-keepclassmembers enum com.github.zly2006.zhihu.viewmodel.local.CrawlingReason {
+    <fields>;
+}
+-keepclassmembers enum com.github.zly2006.zhihu.viewmodel.local.CrawlingStatus {
+    <fields>;
+}
+-keepclassmembers enum com.github.zly2006.zhihu.reading.ReadingTemplateField {
+    <fields>;
 }
 
 -dontwarn javax.annotation.Nullable

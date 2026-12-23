@@ -28,6 +28,8 @@ import android.os.Bundle
 import android.os.Process
 import android.util.Log
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.Text
@@ -86,6 +88,7 @@ import com.github.zly2006.zhihu.ui.AndroidZhihuMain
 import com.github.zly2006.zhihu.ui.ZhihuMainNavigationCoordinator
 import com.github.zly2006.zhihu.ui.ZhihuMainTabsState
 import com.github.zly2006.zhihu.ui.components.AppHostlessAlertDialog
+import com.github.zly2006.zhihu.ui.components.AppKeyboardShortcutsHost
 import com.github.zly2006.zhihu.ui.components.AppStartupSplash
 import com.github.zly2006.zhihu.ui.components.AppTextButton
 import com.github.zly2006.zhihu.ui.components.LocalPageTurnDispatcher
@@ -98,6 +101,7 @@ import com.github.zly2006.zhihu.ui.navigation.AppNavHost
 import com.github.zly2006.zhihu.ui.navigation.rememberAppNavHost
 import com.github.zly2006.zhihu.ui.rememberZhihuMainTabsState
 import com.github.zly2006.zhihu.ui.subscreens.PREF_VOLUME_KEY_PAGE_TURN
+import com.github.zly2006.zhihu.ui.subscreens.isExternalKeyboardMouseShortcutsEnabled
 import com.github.zly2006.zhihu.updater.UpdateManager
 import com.github.zly2006.zhihu.util.ContinuousUsageReminderManager
 import com.github.zly2006.zhihu.util.EmojiManager
@@ -233,7 +237,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdgeCompat()
         super.onCreate(savedInstanceState)
         unsupportedLinkUrl.value = savedInstanceState?.getString(UNSUPPORTED_LINK_URL_KEY)
-        clearShareImageCache(this)
+        if (savedInstanceState == null) {
+            clearShareImageCache(this)
+        }
         continuousUsageReminderManager = ContinuousUsageReminderManager(this)
         AccountData.loadData(this)
         androidKeywordSemanticMatcher = NlpServiceKeywordSemanticMatcher
@@ -306,8 +312,10 @@ class MainActivity : ComponentActivity() {
                             LaunchedEffect(navHost) {
                                 if (intent.data != null || androidSystemNotifications(this@MainActivity).handles(intent)) handleIntentData(intent)
                             }
-                            AndroidZhihuMain(navHost = navHost, navigationCoordinator = navigationCoordinator)
-                            PageTurnFab(dispatcher = pageTurnDispatcher)
+                            AppKeyboardShortcutsHost(enableRefresh = true) {
+                                AndroidZhihuMain(navHost = navHost, navigationCoordinator = navigationCoordinator)
+                                PageTurnFab(dispatcher = pageTurnDispatcher)
+                            }
                             unsupportedLinkUrl.value?.let { url ->
                                 AppHostlessAlertDialog(
                                     onDismissRequest = { unsupportedLinkUrl.value = null },
@@ -356,46 +364,44 @@ class MainActivity : ComponentActivity() {
 
     private var pageTurnLongPressConsumed = false
 
-    private fun pageTurnCommand(keyCode: Int): PageTurnCommand? = when (keyCode) {
-        KeyEvent.KEYCODE_PAGE_DOWN -> {
-            PageTurnCommand.PageDown
-        }
-
-        KeyEvent.KEYCODE_PAGE_UP -> {
-            PageTurnCommand.PageUp
-        }
-
-        KeyEvent.KEYCODE_VOLUME_DOWN if (androidSettingsStore(this).getBoolean(PREF_VOLUME_KEY_PAGE_TURN, false)) -> {
-            PageTurnCommand.PageDown
-        }
-
-        KeyEvent.KEYCODE_VOLUME_UP if (androidSettingsStore(this).getBoolean(PREF_VOLUME_KEY_PAGE_TURN, false)) -> {
-            PageTurnCommand.PageUp
-        }
-
-        else -> {
-            null
-        }
+    private fun isTextInputFocused(): Boolean {
+        if (pageTurnDispatcher.isTextInputActive) return true
+        val focused = currentFocus ?: return false
+        return focused is EditText || focused.onCheckIsTextEditor()
     }
 
     // androidx.core 把 ComponentActivity.dispatchKeyEvent 标成库内限定，Lint 把正常的重写和 super 调用也算进去。
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val command = pageTurnCommand(event.keyCode) ?: return super.dispatchKeyEvent(event)
-        if (!pageTurnDispatcher.hasActiveTarget) return super.dispatchKeyEvent(event)
-
+        val isVolumeDown = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_DOWN -> true
+            KeyEvent.KEYCODE_VOLUME_UP -> false
+            else -> null
+        }
+        if (isVolumeDown == null ||
+            event.isCtrlPressed ||
+            event.isAltPressed ||
+            event.isMetaPressed ||
+            isTextInputFocused() ||
+            !androidSettingsStore(this).getBoolean(PREF_VOLUME_KEY_PAGE_TURN, false) ||
+            !pageTurnDispatcher.hasActiveTarget
+        ) {
+            if (event.action == KeyEvent.ACTION_UP || event.isCanceled) {
+                pageTurnLongPressConsumed = false
+            }
+            return super.dispatchKeyEvent(event)
+        }
+        val command = if (event.isLongPress) {
+            if (isVolumeDown) PageTurnCommand.JumpToBottom else PageTurnCommand.JumpToTop
+        } else {
+            if (isVolumeDown) PageTurnCommand.PageDown else PageTurnCommand.PageUp
+        }
         return when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 when {
                     event.isLongPress -> {
                         pageTurnLongPressConsumed = true
-                        pageTurnDispatcher.dispatch(
-                            if (command == PageTurnCommand.PageDown) {
-                                PageTurnCommand.JumpToBottom
-                            } else {
-                                PageTurnCommand.JumpToTop
-                            },
-                        )
+                        pageTurnDispatcher.dispatch(command)
                     }
 
                     event.repeatCount == 0 -> {
@@ -410,7 +416,7 @@ class MainActivity : ComponentActivity() {
             }
 
             KeyEvent.ACTION_UP -> {
-                val consumed = pageTurnLongPressConsumed || pageTurnDispatcher.dispatch(command)
+                val consumed = pageTurnLongPressConsumed || (!event.isCanceled && pageTurnDispatcher.dispatch(command))
                 pageTurnLongPressConsumed = false
                 consumed
             }
@@ -419,6 +425,15 @@ class MainActivity : ComponentActivity() {
                 super.dispatchKeyEvent(event)
             }
         }
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (super.dispatchGenericMotionEvent(event)) return true
+        return event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS &&
+            event.actionButton == MotionEvent.BUTTON_FORWARD &&
+            androidSettingsStore(this).isExternalKeyboardMouseShortcutsEnabled() &&
+            !isTextInputFocused() &&
+            pageTurnDispatcher.dispatchAnswerSwitch(next = true)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

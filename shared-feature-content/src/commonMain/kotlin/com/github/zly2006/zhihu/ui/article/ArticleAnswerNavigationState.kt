@@ -53,6 +53,8 @@ internal class ArticleAnswerNavigationState(
     private val article: Article,
 ) {
     private val accountClient = environment.accountClient
+    var navigatingToPreviousAnswer by mutableStateOf(false)
+        private set
     var navigatingToNextAnswer by mutableStateOf(false)
         private set
 
@@ -75,7 +77,7 @@ internal class ArticleAnswerNavigationState(
     }
 
     fun navigateToPrevious() {
-        if (!isCurrentVisit()) return
+        if (navigatingToPreviousAnswer || !isCurrentVisit()) return
         val answerNavigator = answerNavigator ?: return
         answerNavigator.pushAnswer(viewModel.toCachedContent(sourceLabel = answerNavigator.sourceName))
 
@@ -85,6 +87,7 @@ internal class ArticleAnswerNavigationState(
             return
         }
 
+        navigatingToPreviousAnswer = true
         coroutineScope.launch {
             try {
                 val loaded = answerNavigator.loadPrevious() ?: return@launch
@@ -94,6 +97,8 @@ internal class ArticleAnswerNavigationState(
                 throw error
             } catch (error: Exception) {
                 if (isCurrentVisit()) environment.handleFetchFailure("ArticleAnswerNavigation", error)
+            } finally {
+                navigatingToPreviousAnswer = false
             }
         }
     }
@@ -109,7 +114,7 @@ internal class ArticleAnswerNavigationState(
             return
         }
 
-        val prefetched = answerNavigator.nextAnswer
+        val prefetched = answerNavigator.nextAnswerContent
         navigatingToNextAnswer = true
         coroutineScope.launch {
             try {

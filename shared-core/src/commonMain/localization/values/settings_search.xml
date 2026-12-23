@@ -567,5 +567,22 @@
         <item>invited you to answer a question</item>
         <item>answer invitations</item>
     </string-array>
+    <string-array name="navigation_external_keyboard_mouse_shortcuts">
+        <item>external keyboard</item>
+        <item>shortcuts</item>
+        <item>keyboard</item>
+        <item>mouse</item>
+        <item>spacebar</item>
+        <item>arrow keys</item>
+        <item>side button</item>
+        <item>F5</item>
+    </string-array>
+    <string-array name="navigation_mouse_drag_refresh_and_switch">
+        <item>external mouse</item>
+        <item>mouse drag</item>
+        <item>drag to refresh</item>
+        <item>pull to refresh</item>
+        <item>switch answers</item>
+    </string-array>
     <string name="system_notifications_summary">Manage notification categories and device permissions. Open notification settings to check availability and background delivery limits on this device.</string>
 </resources>

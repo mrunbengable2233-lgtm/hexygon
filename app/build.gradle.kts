@@ -123,6 +123,8 @@ android {
             manifestPlaceholders["zhihuGitHash"] = gitHash
             if (signingKey != null) {
                 signingConfig = signingConfigs["env"]
+            } else {
+                signingConfig = signingConfigs.getByName("debug")
             }
         }
     }

@@ -27,6 +27,9 @@ expect fun isSoftwareKeyboardVisible(): Boolean
 expect fun Modifier.exportTestTagsForUiAutomation(): Modifier
 
 @Composable
+expect fun Modifier.readerEdgeGestureExclusion(): Modifier
+
+@Composable
 expect fun PlatformBackHandler(
     enabled: Boolean,
     onBack: () -> Unit,

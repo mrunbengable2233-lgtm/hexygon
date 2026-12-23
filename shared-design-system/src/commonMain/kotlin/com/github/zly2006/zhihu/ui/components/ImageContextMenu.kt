@@ -50,19 +50,18 @@ fun AppImageContextMenu(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (!expanded) return
     val spacingPx = with(LocalDensity.current) { AppDimens.Space8.roundToPx() }
     val positionProvider = remember(windowPressPoint, windowImageBounds, spacingPx) {
         ImageContextMenuPositionProvider(windowPressPoint, windowImageBounds, spacingPx, spacingPx)
     }
     if (settingSkinIsMiuix()) {
-        if (expanded) {
-            AppContextMenuPopup(
-                popupPositionProvider = positionProvider,
-                onDismissRequest = onDismissRequest,
-                properties = PopupProperties(focusable = true),
-            ) {
-                AppDropdownMenuContent(modifier = modifier.testTag("image_context_menu"), content = content)
-            }
+        AppContextMenuPopup(
+            popupPositionProvider = positionProvider,
+            onDismissRequest = onDismissRequest,
+            properties = PopupProperties(focusable = true),
+        ) {
+            AppDropdownMenuContent(modifier = modifier.testTag("image_context_menu"), content = content)
         }
         return
     }

@@ -698,6 +698,11 @@
     <string name="no_settings_found_description">换个关键词试试，例如“底栏”“字号”“屏蔽”。</string>
     <string name="page_turn_summary">音量键翻页已%1$s · 翻页按钮已%2$s · 按钮位置横竖屏分别记忆</string>
     <string name="list_separator">、</string>
+    <string name="external_keyboard_mouse">外接键鼠</string>
+    <string name="external_keyboard_mouse_shortcuts">键盘与鼠标快捷键</string>
+    <string name="external_keyboard_mouse_shortcuts_description">方向键或空格翻页，R / F5 刷新列表，[ ] 或鼠标侧键切换回答。</string>
+    <string name="mouse_drag_refresh_and_switch">鼠标拖动刷新与切换回答</string>
+    <string name="mouse_drag_refresh_and_switch_description">在列表顶部按住左键下拉刷新，在回答正文外的空白或页头页尾区域上下或左右拖动切换回答，不影响正文划词选择。</string>
     <plurals name="clear_exposure_count">
         <item quantity="other">清除 %1$d 条曝光记录？</item>
     </plurals>

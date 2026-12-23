@@ -127,7 +127,7 @@ internal fun FeedCardContent(
     prominentMetadata: (@Composable () -> Unit)?,
     detailsContent: (@Composable () -> Unit)?,
 ) {
-    val (fontSizePercent, lineHeightPercent) = rememberReadingTextPreferences()
+    val (fontSizePercent, lineHeightPercent) = LocalFeedReadingTextPreferences.current ?: rememberReadingTextPreferences()
     val visiblePinImages = pinImages.takeIf { showFeedThumbnail && !item.isFiltered }.orEmpty()
     val sourceLabel = item.feed?.sourceLabel.takeUnless { item.isFiltered }
     val navigator = LocalNavigator.current

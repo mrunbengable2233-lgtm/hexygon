@@ -89,6 +89,8 @@ val NAVIGATION_SETTINGS_KEYS: Set<String> = setOf(
     "shareAction",
     "showSearchHotSearch",
     "showSearchHistory",
+    PREF_EXTERNAL_KEYBOARD_MOUSE_SHORTCUTS,
+    PREF_MOUSE_DRAG_REFRESH_AND_SWITCH,
 )
 
 private val bottomBarItemLabels: Map<String, String>
@@ -350,6 +352,29 @@ fun NavigationSettingsScreen(
                     userMessages.showShortMessage(SettingsStrings.settingChanged(label))
                 },
                 settingKey = "shareAction",
+            )
+        }
+
+        SettingItemGroup(title = SettingsStrings.externalKeyboardMouse) {
+            if (isExternalKeyboardMouseShortcutsSupported) {
+                var externalShortcuts by rememberSetting(settings, PREF_EXTERNAL_KEYBOARD_MOUSE_SHORTCUTS, DEFAULT_EXTERNAL_KEYBOARD_MOUSE_SHORTCUTS)
+                SettingItemWithSwitch(
+                    title = { Text(SettingsStrings.externalKeyboardMouseShortcuts) },
+                    description = { Text(SettingsStrings.externalKeyboardMouseShortcutsDescription) },
+                    checked = externalShortcuts,
+                    onCheckedChange = { externalShortcuts = it },
+                    settingKey = PREF_EXTERNAL_KEYBOARD_MOUSE_SHORTCUTS,
+                    modifier = Modifier.testTag(NAVIGATION_SETTINGS_KEYBOARD_MOUSE_SHORTCUTS_TAG),
+                )
+            }
+            var mouseDrag by rememberSetting(settings, PREF_MOUSE_DRAG_REFRESH_AND_SWITCH, DEFAULT_MOUSE_DRAG_REFRESH_AND_SWITCH)
+            SettingItemWithSwitch(
+                title = { Text(SettingsStrings.mouseDragRefreshAndSwitch) },
+                description = { Text(SettingsStrings.mouseDragRefreshAndSwitchDescription) },
+                checked = mouseDrag,
+                onCheckedChange = { mouseDrag = it },
+                settingKey = PREF_MOUSE_DRAG_REFRESH_AND_SWITCH,
+                modifier = Modifier.testTag(NAVIGATION_SETTINGS_MOUSE_DRAG_TAG),
             )
         }
 

@@ -28,11 +28,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -51,10 +50,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.github.zly2006.zhihu.i18n.WidgetsStrings
 import com.github.zly2006.zhihu.runtime.platform.rememberSettingsStore
-import com.github.zly2006.zhihu.ui.components.AppSpinner
-import com.github.zly2006.zhihu.ui.rememberObservedSetting
+import com.github.zly2006.zhihu.ui.rememberObservedSettings
 import com.github.zly2006.zhihu.ui.subscreens.DEFAULT_SHOW_CONTENT_END_MARKER
+import com.github.zly2006.zhihu.ui.subscreens.FEED_CARD_STYLE_PREFERENCE_KEY
+import com.github.zly2006.zhihu.ui.subscreens.PREF_FONT_SIZE
+import com.github.zly2006.zhihu.ui.subscreens.PREF_LINE_HEIGHT
 import com.github.zly2006.zhihu.ui.subscreens.PREF_SHOW_CONTENT_END_MARKER
+import com.github.zly2006.zhihu.ui.subscreens.ReadingTextPreferences
 import kotlinx.coroutines.launch
 
 val ProgressIndicatorFooter: @Composable (LazyListState) -> Unit = {
@@ -125,6 +127,21 @@ private fun <T> LazyItemScope.PaginatedListItem(
     }
 }
 
+private data class PaginatedListDisplaySettings(
+    val showContentEndMarker: Boolean,
+    val showFeedThumbnail: Boolean,
+    val usesFeedCards: Boolean,
+    val readingTextPreferences: ReadingTextPreferences,
+)
+
+private val paginatedListDisplaySettingKeys = setOf(
+    PREF_SHOW_CONTENT_END_MARKER,
+    "showFeedThumbnail",
+    FEED_CARD_STYLE_PREFERENCE_KEY,
+    PREF_FONT_SIZE,
+    PREF_LINE_HEIGHT,
+)
+
 @Composable
 fun <T> PaginatedList(
     items: List<T>,
@@ -137,6 +154,7 @@ fun <T> PaginatedList(
     isEnd: () -> Boolean,
     footer: @Composable ((LazyListState) -> Unit)? = null,
     key: ((T) -> Any)? = null,
+    contentType: ((T) -> Any?)? = null,
     topContent: LazyListScope.() -> Unit = {},
     bottomContent: LazyListScope.() -> Unit = {},
     isLoading: () -> Boolean,
@@ -148,11 +166,34 @@ fun <T> PaginatedList(
     showEndOfList: Boolean = true,
     itemContent: @Composable LazyItemScope.(T) -> Unit,
 ) {
-    val displayedItems = items.toList()
-    val settings = rememberSettingsStore()
-    val showContentEndMarker by rememberObservedSetting(settings, PREF_SHOW_CONTENT_END_MARKER) {
-        getBoolean(PREF_SHOW_CONTENT_END_MARKER, DEFAULT_SHOW_CONTENT_END_MARKER)
+    val displayedItemsState = remember(items) { derivedStateOf { items.toList() } }
+    val displayedItems = displayedItemsState.value
+    val hasKey = key != null
+    val currentKey by rememberUpdatedState(key)
+    val itemKeys by remember(displayedItemsState, hasKey) {
+        derivedStateOf {
+            val keyProvider = currentKey
+            if (keyProvider != null) {
+                uniquePaginatedListKeys(displayedItemsState.value, keyProvider)
+            } else {
+                emptyList()
+            }
+        }
     }
+    val settings = rememberSettingsStore()
+    val displaySettings by rememberObservedSettings(settings, paginatedListDisplaySettingKeys) {
+        PaginatedListDisplaySettings(
+            showContentEndMarker = getBoolean(PREF_SHOW_CONTENT_END_MARKER, DEFAULT_SHOW_CONTENT_END_MARKER),
+            showFeedThumbnail = getBoolean("showFeedThumbnail", true),
+            usesFeedCards = getString(FEED_CARD_STYLE_PREFERENCE_KEY, "card") != "divider",
+            readingTextPreferences = ReadingTextPreferences(
+                fontSizePercent = getInt(PREF_FONT_SIZE, 100),
+                lineHeightPercent = getInt(PREF_LINE_HEIGHT, 160),
+                blockSpacingPercent = 100,
+            ),
+        )
+    }
+    val showContentEndMarker = displaySettings.showContentEndMarker
     val shouldLoadMore by remember(listState) {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
@@ -194,75 +235,80 @@ fun <T> PaginatedList(
         return true
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier.semantics {
-            collectionInfo = CollectionInfo(rowCount = displayedItems.size, columnCount = 1)
-            pageDown { scrollPage(forward = !reverseLayout) }
-            pageUp { scrollPage(forward = reverseLayout) }
-        },
-        contentPadding = contentPadding,
-        reverseLayout = reverseLayout,
+    CompositionLocalProvider(
+        LocalShowFeedThumbnail provides (LocalShowFeedThumbnail.current ?: displaySettings.showFeedThumbnail),
+        LocalUsesFeedCards provides (LocalUsesFeedCards.current ?: displaySettings.usesFeedCards),
+        LocalFeedReadingTextPreferences provides (LocalFeedReadingTextPreferences.current ?: displaySettings.readingTextPreferences),
     ) {
-        topContent(this)
+        LazyColumn(
+            state = listState,
+            modifier = modifier.semantics {
+                collectionInfo = CollectionInfo(rowCount = displayedItems.size, columnCount = 1)
+                pageDown { scrollPage(forward = !reverseLayout) }
+                pageUp { scrollPage(forward = reverseLayout) }
+            },
+            contentPadding = contentPadding,
+            reverseLayout = reverseLayout,
+        ) {
+            topContent(this)
 
-        if (key != null) {
-            val itemKeys = uniquePaginatedListKeys(displayedItems, key)
-            itemsIndexed(displayedItems, key = { index, _ -> itemKeys[index] }) { _, item ->
-                PaginatedListItem(item, animateItemPlacement, itemContent)
+            val keys = if (hasKey) itemKeys else null
+            items(
+                count = displayedItems.size,
+                key = keys?.let { resolvedKeys -> { index -> resolvedKeys[index] } },
+                contentType = contentType?.let { provider -> { index -> provider(displayedItems[index]) } }
+                    ?: { null },
+            ) { index ->
+                PaginatedListItem(displayedItems[index], animateItemPlacement, itemContent)
             }
-        } else {
-            items(displayedItems) { item ->
-                PaginatedListItem(item, animateItemPlacement, itemContent)
-            }
-        }
 
-        bottomContent(this)
+            bottomContent(this)
 
-        item {
-            when {
-                error != null -> {
-                    AppEmptyState(
-                        title = WidgetsStrings.loadFailed,
-                        description = error,
-                        action = { AppTextButton(WidgetsStrings.retry, onRetry) },
-                    )
-                }
-
-                loading && displayedItems.isEmpty() && initialLoadingContent != null -> {
-                    if (LocalPullToRefreshViewModel.current?.isPullToRefresh != true && !LocalPullToRefreshIndicatorVisible.current) {
-                        initialLoadingContent()
-                    }
-                }
-
-                loading -> {
-                    (footer ?: ProgressIndicatorFooter).invoke(listState)
-                }
-
-                ended && displayedItems.isEmpty() -> {
-                    AppEmptyState(
-                        title = emptyTitle,
-                        modifier = Modifier.padding(top = AppDimens.Space24),
-                    )
-                }
-
-                ended && showEndOfList && !showContentEndMarker -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(AppDimens.Space16),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = WidgetsStrings.endOfList,
-                            textAlign = TextAlign.Center,
+            item {
+                when {
+                    error != null -> {
+                        AppEmptyState(
+                            title = WidgetsStrings.loadFailed,
+                            description = error,
+                            action = { AppTextButton(WidgetsStrings.retry, onRetry) },
                         )
                     }
+
+                    loading && displayedItems.isEmpty() && initialLoadingContent != null -> {
+                        if (LocalPullToRefreshViewModel.current?.isPullToRefresh != true && !LocalPullToRefreshIndicatorVisible.current) {
+                            initialLoadingContent()
+                        }
+                    }
+
+                    loading -> {
+                        (footer ?: ProgressIndicatorFooter).invoke(listState)
+                    }
+
+                    ended && displayedItems.isEmpty() -> {
+                        AppEmptyState(
+                            title = emptyTitle,
+                            modifier = Modifier.padding(top = AppDimens.Space24),
+                        )
+                    }
+
+                    ended && showEndOfList && !showContentEndMarker -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(AppDimens.Space16),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = WidgetsStrings.endOfList,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
             }
-        }
-        if (ended && showEndOfList && !loading && error == null && displayedItems.isNotEmpty() && showContentEndMarker) {
-            pageTurnContentEndMarker()
+            if (ended && showEndOfList && !loading && error == null && displayedItems.isNotEmpty() && showContentEndMarker) {
+                pageTurnContentEndMarker()
+            }
         }
     }
 }

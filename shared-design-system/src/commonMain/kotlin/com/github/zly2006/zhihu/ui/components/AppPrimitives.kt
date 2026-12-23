@@ -17,14 +17,20 @@
 
 package com.github.zly2006.zhihu.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -43,14 +49,24 @@ import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
+import com.github.zly2006.zhihu.i18n.WidgetsStrings
+import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import androidx.compose.material3.ButtonDefaults as M3ButtonDefaults
 
 /** 下拉刷新可见时，分页尾部不重复显示加载指示。 */
@@ -64,14 +80,72 @@ fun AppRefreshGestureBox(
     modifier: Modifier,
     contentPadding: PaddingValues,
     refreshEnabled: Boolean,
+    allowMouseDrag: Boolean = false,
+    isAtTop: () -> Boolean = { true },
     content: @Composable BoxScope.() -> Unit,
 ) {
-    if (settingSkinIsMiuix()) {
+    val currentOnRefresh by rememberUpdatedState(onRefresh)
+    val currentRefreshEnabled by rememberUpdatedState(refreshEnabled)
+    val currentIsRefreshing by rememberUpdatedState(isRefreshing)
+    val mouseRefreshGuard = remember { MouseRefreshGestureGuard() }
+    val miuix = settingSkinIsMiuix()
+    var mousePullProgress by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(miuix, allowMouseDrag, refreshEnabled, isRefreshing) {
+        if (!miuix || !allowMouseDrag || !refreshEnabled || isRefreshing) {
+            mousePullProgress = 0f
+        }
+    }
+    val wrappedContent: @Composable BoxScope.() -> Unit = {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .mouseDragPullToRefresh(
+                    enabled = allowMouseDrag && refreshEnabled,
+                    isRefreshing = isRefreshing,
+                    isAtTop = isAtTop,
+                    gestureGuard = mouseRefreshGuard,
+                    onPullProgressChange = if (miuix) {
+                        { progress -> mousePullProgress = progress }
+                    } else {
+                        null
+                    },
+                    onFallbackRefresh = {
+                        if (currentRefreshEnabled && !currentIsRefreshing) {
+                            mouseRefreshGuard.tryTrigger(currentOnRefresh)
+                        }
+                    },
+                ),
+            content = content,
+        )
+    }
+    if (miuix) {
         // 原生指示器没有自己的顶部留白；此偏移不用于列表布局。
         val indicatorPadding = object : PaddingValues by contentPadding {
             override fun calculateTopPadding() = contentPadding.calculateTopPadding() + AppDimens.Space8
         }
-        MiuixPrimitives.pullToRefresh(isRefreshing, onRefresh, modifier, indicatorPadding, content)
+        MiuixPrimitives.pullToRefresh(
+            isRefreshing = isRefreshing,
+            onRefresh = { mouseRefreshGuard.tryTrigger(currentOnRefresh) },
+            modifier = modifier,
+            contentPadding = indicatorPadding,
+            refreshEnabled = refreshEnabled,
+            content = {
+                val nativeIndicatorVisible = LocalPullToRefreshIndicatorVisible.current
+                CompositionLocalProvider(
+                    LocalPullToRefreshIndicatorVisible provides (nativeIndicatorVisible || mousePullProgress > 0f),
+                ) {
+                    wrappedContent()
+                }
+                if (mousePullProgress > 0f && !isRefreshing && !nativeIndicatorVisible) {
+                    MiuixMousePullIndicator(
+                        progress = mousePullProgress,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(indicatorPadding),
+                    )
+                }
+            },
+        )
         return
     }
     val state = rememberPullToRefreshState()
@@ -82,19 +156,52 @@ fun AppRefreshGestureBox(
                 isRefreshing = isRefreshing,
                 enabled = refreshEnabled,
                 onRefresh = {
-                    haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                    onRefresh()
+                    mouseRefreshGuard.tryTrigger {
+                        haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                        currentOnRefresh()
+                    }
                 },
                 state = state,
-            ).filterIndirectRefreshScroll(),
+            ).filterIndirectRefreshScroll(allowMouseDrag = allowMouseDrag),
     ) {
         CompositionLocalProvider(LocalPullToRefreshIndicatorVisible provides (isRefreshing || state.distanceFraction > 0f)) {
-            content()
+            wrappedContent()
         }
         PullToRefreshDefaults.LoadingIndicator(
             state = state,
             isRefreshing = isRefreshing,
             modifier = Modifier.align(Alignment.TopCenter).padding(contentPadding),
+        )
+    }
+}
+
+@Composable
+private fun MiuixMousePullIndicator(
+    progress: Float,
+    modifier: Modifier = Modifier,
+) {
+    val skin = LocalAppSkinTokens.current
+    val ready = progress >= 1f
+    val visualAlpha = (progress * 3f).coerceIn(0.35f, 1f)
+    val contentColor = if (ready) skin.primary else skin.onSurface
+    Row(
+        modifier = modifier
+            .graphicsLayer {
+                alpha = visualAlpha
+                translationY = progress.coerceIn(0f, 1.25f) * AppDimens.Space16.toPx()
+            }.clip(CircleShape)
+            .background(skin.surfaceContainerHigh, CircleShape)
+            .border(AppDimens.DividerThickness, skin.outline.copy(alpha = 0.28f), CircleShape)
+            .padding(horizontal = AppDimens.Space14, vertical = AppDimens.Space8),
+        horizontalArrangement = Arrangement.spacedBy(AppDimens.Space8),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppSpinner(size = AppDimens.IconSizeCompact, color = contentColor)
+        Text(
+            text = if (ready) WidgetsStrings.refreshRelease else WidgetsStrings.refreshPull,
+            color = contentColor,
+            style = skin.footnote2,
+            maxLines = 1,
         )
     }
 }

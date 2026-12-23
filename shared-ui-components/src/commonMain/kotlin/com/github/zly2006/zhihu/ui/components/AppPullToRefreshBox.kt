@@ -20,16 +20,16 @@ package com.github.zly2006.zhihu.ui.components
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.github.zly2006.zhihu.ui.subscreens.rememberMouseDragRefreshAndSwitchEnabled
 
 /** 显式视口优先；未指定时只绑定本容器内唯一的分页列表。 */
 @Composable
@@ -49,29 +49,63 @@ fun AppPullToRefreshBox(
     val refresh = { if (refreshEnabled && !isRefreshing) onRefresh() }
     if (registerKeyboardRefresh) RegisterRefreshShortcut(refresh)
     val floatingControlsEnabled = listFloatingControlsEnabled()
+    val allowMouseDrag = rememberMouseDragRefreshAndSwitchEnabled()
     val viewports = remember { mutableStateListOf<ListRefreshViewport>() }
-    val layoutDirection = LocalLayoutDirection.current
-    val listPadding = if (!floatingControlsEnabled || !showRefreshButton) {
-        contentPadding
+    val extraBottom = if (floatingControlsEnabled && showRefreshButton) {
+        floatingControlTouchSize(rememberFloatingControlScale()) + AppDimens.Space16 * 2
     } else {
-        PaddingValues(
-            start = contentPadding.calculateStartPadding(layoutDirection),
-            top = contentPadding.calculateTopPadding(),
-            end = contentPadding.calculateEndPadding(layoutDirection),
-            bottom = contentPadding.calculateBottomPadding() + floatingControlTouchSize(rememberFloatingControlScale()) + AppDimens.Space16 * 2,
-        )
+        0.dp
+    }
+    val listPadding = remember(contentPadding, extraBottom) {
+        if (extraBottom == 0.dp) {
+            contentPadding
+        } else {
+            object : PaddingValues by contentPadding {
+                override fun calculateBottomPadding(): Dp = contentPadding.calculateBottomPadding() + extraBottom
+            }
+        }
     }
     // 列表可延伸到外层底栏下；悬浮按钮的额外留白不是整条视口的遮挡。
     val inheritedObstruction = LocalAppContentPadding.current
-    val obscuredPadding = PaddingValues(
-        start = maxOf(inheritedObstruction.calculateStartPadding(layoutDirection), contentPadding.calculateStartPadding(layoutDirection)),
-        top = maxOf(inheritedObstruction.calculateTopPadding(), contentPadding.calculateTopPadding()),
-        end = maxOf(inheritedObstruction.calculateEndPadding(layoutDirection), contentPadding.calculateEndPadding(layoutDirection)),
-        bottom = maxOf(inheritedObstruction.calculateBottomPadding(), contentPadding.calculateBottomPadding()),
-    )
-    AppRefreshGestureBox(isRefreshing, refresh, modifier, contentPadding, refreshEnabled) {
+    val obscuredPadding = remember(inheritedObstruction, contentPadding) {
+        object : PaddingValues {
+            override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = maxOf(
+                inheritedObstruction.calculateLeftPadding(layoutDirection),
+                contentPadding.calculateLeftPadding(layoutDirection),
+            )
+
+            override fun calculateTopPadding(): Dp = maxOf(
+                inheritedObstruction.calculateTopPadding(),
+                contentPadding.calculateTopPadding(),
+            )
+
+            override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = maxOf(
+                inheritedObstruction.calculateRightPadding(layoutDirection),
+                contentPadding.calculateRightPadding(layoutDirection),
+            )
+
+            override fun calculateBottomPadding(): Dp = maxOf(
+                inheritedObstruction.calculateBottomPadding(),
+                contentPadding.calculateBottomPadding(),
+            )
+        }
+    }
+    AppRefreshGestureBox(
+        isRefreshing = isRefreshing,
+        onRefresh = refresh,
+        modifier = modifier,
+        contentPadding = contentPadding,
+        refreshEnabled = refreshEnabled,
+        allowMouseDrag = allowMouseDrag,
+        isAtTop = {
+            val viewport = viewports.singleOrNull()
+            val activeScroll = scrollState ?: viewport?.scrollState
+            val activeReverse = if (scrollState != null) reverseLayout else viewport?.reverseLayout ?: reverseLayout
+            if (activeReverse) activeScroll?.canScrollForward != true else activeScroll?.canScrollBackward != true
+        },
+    ) {
         CompositionLocalProvider(
-            LocalListRefreshViewports provides viewports.takeIf { floatingControlsEnabled && scrollState == null },
+            LocalListRefreshViewports provides viewports.takeIf { (floatingControlsEnabled || allowMouseDrag) && scrollState == null },
             LocalAppContentPadding provides obscuredPadding,
         ) {
             content(listPadding)

@@ -36,6 +36,7 @@ import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 
 fun AppNavEntryBuilder.contentMainEntries(
     swipeBack: NavSwipeDirection,
+    articleSwipeBack: NavSwipeDirection = swipeBack,
 ) {
     webPageEntry()
     entry<Question>(swipeDismiss = swipeBack) { question ->
@@ -59,7 +60,7 @@ fun AppNavEntryBuilder.contentMainEntries(
     entry<WriteArticle>(swipeDismiss = swipeBack) {
         WriteArticleScreen(WriteArticle)
     }
-    entry<Article>(swipeDismiss = swipeBack) { article -> ArticleEntry(article) }
+    entry<Article>(swipeDismiss = articleSwipeBack) { article -> ArticleEntry(article) }
 }
 
 fun AppNavEntryBuilder.contentBrowseEntries(

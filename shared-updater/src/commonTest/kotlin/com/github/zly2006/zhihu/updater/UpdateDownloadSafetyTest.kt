@@ -33,13 +33,13 @@ class UpdateDownloadSafetyTest {
     private val officialAsset = GithubAsset(
         name = "zhihu++-lite.apk",
         contentType = "application/octet-stream",
-        browserDownloadUrl = "https://github.com/zly2006/zhihu-plus-plus/releases/download/v2.0.0/zhihu%2B%2B-lite.apk",
+        browserDownloadUrl = "https://github.com/mrunbengable2233-lgtm/hexygon/releases/download/v2.0.0/zhihu%2B%2B-lite.apk",
         size = 8,
     )
 
     @Test
     fun assetFromAnotherRepositoryNeverStartsDownloading() = runTest {
-        val untrusted = officialAsset.copy(browserDownloadUrl = officialAsset.browserDownloadUrl.replace("/zly2006/", "/unrelated-owner/"))
+        val untrusted = officialAsset.copy(browserDownloadUrl = officialAsset.browserDownloadUrl.replace("/mrunbengable2233-lgtm/", "/unrelated-owner/"))
         assertFailsWith<DisplayFailure> { GithubRelease(assets = listOf(untrusted)).extractAndroidDownloadInfo(isLiteVariant = true) }
 
         val client = HttpClient(MockEngine) {

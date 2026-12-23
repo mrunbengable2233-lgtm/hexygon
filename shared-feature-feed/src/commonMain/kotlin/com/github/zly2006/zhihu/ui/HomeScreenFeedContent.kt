@@ -26,7 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
+import com.github.zly2006.zhihu.data.DataHolder
 import com.github.zly2006.zhihu.data.Feed
+import com.github.zly2006.zhihu.data.FeedDisplayItem
 import com.github.zly2006.zhihu.data.target
 import com.github.zly2006.zhihu.navigation.Navigator
 import com.github.zly2006.zhihu.platform.UserMessageSink
@@ -117,6 +119,7 @@ internal fun HomeScreenFeedContent(
                 loadError = { viewModel.errorMessage },
                 onRetry = { viewModel.retry(paginationEnvironment) },
                 key = { item -> item.stableKey },
+                contentType = ::homeFeedItemContentType,
                 topContent = {
                     if (transactions.isNotEmpty()) {
                         item("home_transactions") {
@@ -165,5 +168,32 @@ internal fun HomeScreenFeedContent(
                 }
             }
         }
+    }
+}
+
+private fun homeFeedItemContentType(item: FeedDisplayItem): String = when {
+    item.isFiltered -> {
+        "filtered"
+    }
+
+    item.feed?.target is Feed.PinTarget -> {
+        val pinImages = (item.feed?.target as? Feed.PinTarget)
+            ?.content
+            ?.count { it is DataHolder.Pin.ContentImage }
+            ?: 0
+        when (pinImages) {
+            0 -> "text"
+            1 -> "pin_1"
+            in 2..4 -> "pin_row"
+            else -> "pin_grid"
+        }
+    }
+
+    (item.feed?.target as? Feed.AnswerTarget)?.thumbnail?.isNotBlank() == true -> {
+        "thumbnail"
+    }
+
+    else -> {
+        "text"
     }
 }

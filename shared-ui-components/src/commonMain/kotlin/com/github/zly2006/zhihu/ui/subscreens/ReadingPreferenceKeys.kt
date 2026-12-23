@@ -18,7 +18,11 @@
 package com.github.zly2006.zhihu.ui.subscreens
 
 import androidx.compose.runtime.Composable
+import com.github.zly2006.zhihu.platform.SettingsReader
+import com.github.zly2006.zhihu.platform.SettingsStore
+import com.github.zly2006.zhihu.platform.platformName
 import com.github.zly2006.zhihu.runtime.platform.rememberSettingsStore
+import com.github.zly2006.zhihu.ui.rememberObservedSetting
 import com.github.zly2006.zhihu.ui.rememberObservedSettings
 
 const val PREF_FONT_SIZE = "contentFontSize"
@@ -36,6 +40,33 @@ const val PREF_SHOW_CONTENT_END_MARKER = "showContentEndMarker"
 const val DEFAULT_SHOW_CONTENT_END_MARKER = false
 const val PREF_PAGE_TURN_SWITCH_ANSWER = "pageTurnSwitchAnswer"
 const val DEFAULT_PAGE_TURN_SWITCH_ANSWER = true
+const val PREF_EXTERNAL_KEYBOARD_MOUSE_SHORTCUTS = "externalKeyboardMouseShortcuts"
+const val DEFAULT_EXTERNAL_KEYBOARD_MOUSE_SHORTCUTS = true
+const val PREF_MOUSE_DRAG_REFRESH_AND_SWITCH = "mouseDragRefreshAndSwitch"
+const val DEFAULT_MOUSE_DRAG_REFRESH_AND_SWITCH = true
+const val NAVIGATION_SETTINGS_KEYBOARD_MOUSE_SHORTCUTS_TAG = "navigationSettings.externalKeyboardMouseShortcuts"
+const val NAVIGATION_SETTINGS_MOUSE_DRAG_TAG = "navigationSettings.mouseDragRefreshAndSwitch"
+
+val isExternalKeyboardMouseShortcutsSupported: Boolean
+    get() = platformName != "Web"
+
+fun SettingsReader.isExternalKeyboardMouseShortcutsEnabled(): Boolean =
+    isExternalKeyboardMouseShortcutsSupported && getBoolean(PREF_EXTERNAL_KEYBOARD_MOUSE_SHORTCUTS, DEFAULT_EXTERNAL_KEYBOARD_MOUSE_SHORTCUTS)
+
+fun SettingsReader.isMouseDragRefreshAndSwitchEnabled(): Boolean =
+    getBoolean(PREF_MOUSE_DRAG_REFRESH_AND_SWITCH, DEFAULT_MOUSE_DRAG_REFRESH_AND_SWITCH)
+
+@Composable
+fun rememberExternalKeyboardMouseShortcutsEnabled(settings: SettingsStore = rememberSettingsStore()): Boolean =
+    rememberObservedSetting(settings, PREF_EXTERNAL_KEYBOARD_MOUSE_SHORTCUTS) {
+        isExternalKeyboardMouseShortcutsEnabled()
+    }.value
+
+@Composable
+fun rememberMouseDragRefreshAndSwitchEnabled(settings: SettingsStore = rememberSettingsStore()): Boolean =
+    rememberObservedSetting(settings, PREF_MOUSE_DRAG_REFRESH_AND_SWITCH) {
+        isMouseDragRefreshAndSwitchEnabled()
+    }.value
 
 data class ReadingTextPreferences(
     val fontSizePercent: Int,

@@ -32,8 +32,9 @@ internal expect fun MiuixDraggableRefreshButton(
 )
 
 @Composable
-internal expect fun MiuixPageTurnSurface(
+internal expect fun MiuixFloatingControlSurface(
     modifier: Modifier,
+    shape: Shape,
     opacityFraction: Float,
     content: @Composable () -> Unit,
 )

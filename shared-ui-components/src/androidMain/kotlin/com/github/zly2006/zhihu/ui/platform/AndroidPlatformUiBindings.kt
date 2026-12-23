@@ -22,17 +22,44 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+
+private const val ANDROID_SYSTEM_GESTURE_EXCLUSION_MAX_HEIGHT_DP = 200
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 actual fun isSoftwareKeyboardVisible(): Boolean = WindowInsets.isImeVisible
 
 actual fun Modifier.exportTestTagsForUiAutomation(): Modifier = semantics { testTagsAsResourceId = true }
+
+/** Android 每条系统边缘最多允许排除 200dp；高度超出时居中排除，避免右侧进度条误触返回手势。 */
+@Composable
+actual fun Modifier.readerEdgeGestureExclusion(): Modifier {
+    val maxHeightPx = with(LocalDensity.current) { ANDROID_SYSTEM_GESTURE_EXCLUSION_MAX_HEIGHT_DP.dp.toPx() }
+    val exclusion = remember(maxHeightPx) {
+        { coordinates: LayoutCoordinates ->
+            val width = coordinates.size.width.toFloat()
+            val height = coordinates.size.height.toFloat()
+            if (height <= maxHeightPx) {
+                Rect(0f, 0f, width, height)
+            } else {
+                val top = (height - maxHeightPx) / 2f
+                Rect(0f, top, width, top + maxHeightPx)
+            }
+        }
+    }
+    return systemGestureExclusion(exclusion)
+}
 
 @Composable
 actual fun PlatformBackHandler(

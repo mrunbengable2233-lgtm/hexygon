@@ -361,6 +361,18 @@ fun ReadingSettingsScreen(
                 )
             }
 
+            var mouseDrag by rememberSetting(
+                settings,
+                PREF_MOUSE_DRAG_REFRESH_AND_SWITCH,
+                DEFAULT_MOUSE_DRAG_REFRESH_AND_SWITCH,
+            )
+            SettingItemWithSwitch(
+                title = { Text(SettingsStrings.mouseDragRefreshAndSwitch) },
+                description = { Text(SettingsStrings.mouseDragRefreshAndSwitchDescription) },
+                checked = mouseDrag,
+                onCheckedChange = { mouseDrag = it },
+            )
+
             var doubleTapPreference by rememberSetting(
                 settings,
                 ANSWER_DOUBLE_TAP_ACTION_PREFERENCE_KEY,

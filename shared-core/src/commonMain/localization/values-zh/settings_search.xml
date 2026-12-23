@@ -573,5 +573,23 @@
         <item>邀请你回答问题</item>
         <item>回答邀请</item>
     </string-array>
+    <string-array name="navigation_external_keyboard_mouse_shortcuts">
+        <item>外接键鼠</item>
+        <item>快捷键</item>
+        <item>键盘</item>
+        <item>鼠标</item>
+        <item>空格</item>
+        <item>方向键</item>
+        <item>侧键</item>
+        <item>F5</item>
+    </string-array>
+    <string-array name="navigation_mouse_drag_refresh_and_switch">
+        <item>外接键鼠</item>
+        <item>鼠标</item>
+        <item>拖拽</item>
+        <item>拖动</item>
+        <item>刷新</item>
+        <item>切换回答</item>
+    </string-array>
     <string name="system_notifications_summary">管理通知类别与本机权限；进入通知设置可查看当前设备的可用状态和后台投递限制。</string>
 </resources>

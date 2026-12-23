@@ -45,6 +45,10 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isForwardPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
@@ -54,6 +58,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.github.zly2006.zhihu.ui.LocalArticleNavHost
 import com.github.zly2006.zhihu.ui.navigation.LocalAppNavEntry
 import com.github.zly2006.zhihu.ui.platform.isSoftwareKeyboardVisible
+import com.github.zly2006.zhihu.ui.subscreens.rememberExternalKeyboardMouseShortcutsEnabled
 
 private val LocalReadingPageTurnKeyboardAvailable = staticCompositionLocalOf<() -> Boolean> { { false } }
 
@@ -65,20 +70,32 @@ fun AppKeyboardShortcutsHost(
     content: @Composable () -> Unit,
 ) {
     val dispatcher = LocalPageTurnDispatcher.current
-    val refreshDispatcher = remember(enableRefresh) { if (enableRefresh) RefreshShortcutDispatcher() else null }
+    val externalShortcutsEnabled = rememberExternalKeyboardMouseShortcutsEnabled()
+    val refreshDispatcher = remember(enableRefresh, externalShortcutsEnabled) {
+        if (enableRefresh || externalShortcutsEnabled) RefreshShortcutDispatcher() else null
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     val keyboardVisible by rememberUpdatedState(isSoftwareKeyboardVisible())
     var inputSessions by remember { mutableIntStateOf(0) }
-    val inputInterceptor = remember {
+    val inputInterceptor = remember(dispatcher) {
         PlatformTextInputInterceptor { request, nextHandler ->
             // 外接键盘编辑时 IME 可以完全不可见，输入会话才是编辑状态的依据。
             inputSessions += 1
+            dispatcher.beginTextInputSession()
             try {
                 nextHandler.startInputMethod(request)
             } finally {
+                dispatcher.endTextInputSession()
                 inputSessions -= 1
             }
+        }
+    }
+    val overlays = LocalAppOverlayBlurController.current ?: remember { AppOverlayBlurController() }
+    val textToolbar = LocalTextToolbar.current
+    val noBlockingOverlay = remember(overlays, textToolbar) {
+        {
+            overlays.openedOverlayCount == 0 && textToolbar.status != TextToolbarStatus.Shown
         }
     }
     val isAvailable = remember(lifecycle) {
@@ -91,13 +108,17 @@ fun AppKeyboardShortcutsHost(
     }
     val focusRequester = remember { FocusRequester() }
     var hasFocus by remember { mutableStateOf(false) }
-    val canUseShortcuts = isAvailable() && ((enablePageTurn && dispatcher.hasKeyboardTarget) || refreshDispatcher?.hasTarget == true)
+    val hasPageTurnShortcutTarget = dispatcher.hasKeyboardTarget ||
+        (externalShortcutsEnabled && (dispatcher.hasActiveTarget || dispatcher.hasAnswerSwitchTarget))
+    val canUseShortcuts = isAvailable() &&
+        ((enablePageTurn && hasPageTurnShortcutTarget) || refreshDispatcher?.hasTarget == true)
     LaunchedEffect(canUseShortcuts, hasFocus) {
         // 仅为完全没有 Compose 焦点的窗口补兜底焦点，不从任何子控件抢焦点。
         if (canUseShortcuts && !hasFocus) focusRequester.requestFocus()
     }
     InterceptPlatformTextInput(inputInterceptor) {
         CompositionLocalProvider(
+            LocalAppOverlayBlurController provides overlays,
             LocalReadingPageTurnKeyboardAvailable provides isAvailable,
             LocalRefreshShortcutDispatcher provides refreshDispatcher,
         ) {
@@ -106,12 +127,51 @@ fun AppKeyboardShortcutsHost(
                     .fillMaxSize()
                     .onKeyEvent { event ->
                         when {
-                            !isAvailable() -> false
-                            refreshDispatcher != null && event.isRefreshShortcut() -> refreshDispatcher.dispatch()
-                            enablePageTurn -> event.pageTurnCommand()?.let(dispatcher::dispatchFromKeyboard) == true
-                            else -> false
+                            !isAvailable() -> {
+                                false
+                            }
+
+                            refreshDispatcher != null && event.isRefreshShortcut(allowPlainR = externalShortcutsEnabled) -> {
+                                refreshDispatcher.dispatch()
+                            }
+
+                            externalShortcutsEnabled && dispatcher.hasAnswerSwitchTarget && event.isAnswerSwitchShortcut() -> {
+                                dispatcher.dispatchAnswerSwitch(next = event.key == Key.RightBracket)
+                            }
+
+                            enablePageTurn -> {
+                                event.pageTurnCommand()?.let { command ->
+                                    dispatcher.dispatchFromKeyboard(command) ||
+                                        (externalShortcutsEnabled && noBlockingOverlay() && dispatcher.dispatch(command))
+                                } == true
+                            }
+
+                            else -> {
+                                false
+                            }
                         }
-                    }.focusRequester(focusRequester)
+                    }.then(
+                        if (enablePageTurn && externalShortcutsEnabled) {
+                            Modifier.pointerInput(dispatcher) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Main)
+                                        if (event.type == PointerEventType.Press &&
+                                            event.buttons.isForwardPressed &&
+                                            event.changes.none { it.isConsumed } &&
+                                            isAvailable() &&
+                                            noBlockingOverlay() &&
+                                            dispatcher.dispatchAnswerSwitch(next = true)
+                                        ) {
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ).focusRequester(focusRequester)
                     .onFocusChanged { hasFocus = it.hasFocus }
                     .focusTarget(),
             ) {
@@ -142,6 +202,13 @@ fun ReadingPageTurnKeyboardScope(enabled: Boolean, content: @Composable () -> Un
         content = content,
     )
 }
+
+private fun KeyEvent.isAnswerSwitchShortcut(): Boolean = type == KeyEventType.KeyDown &&
+    !isCtrlPressed &&
+    !isMetaPressed &&
+    !isAltPressed &&
+    !isShiftPressed &&
+    (key == Key.LeftBracket || key == Key.RightBracket)
 
 private fun KeyEvent.pageTurnCommand(): PageTurnCommand? {
     if (type != KeyEventType.KeyDown || isCtrlPressed || isMetaPressed || isAltPressed) return null

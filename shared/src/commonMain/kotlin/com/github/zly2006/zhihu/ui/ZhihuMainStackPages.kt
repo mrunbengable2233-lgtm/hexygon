@@ -36,11 +36,12 @@ internal fun NavEntryBuilder.mainStackPages(
     currentDestination: NavDestination?,
     innerPadding: PaddingValues,
     swipeBack: NavSwipeDirection,
+    articleSwipeBack: NavSwipeDirection,
     reloadBottomBarPreferences: () -> Unit,
     blocklistSettingsNlpContent: @Composable (onNavigateBack: () -> Unit) -> Unit,
 ) {
     loginEntry(navHost, swipeBack)
-    contentMainEntries(swipeBack)
+    contentMainEntries(swipeBack, articleSwipeBack)
     historyEntry(currentDestination, swipeBack)
     feedSearchEntry(swipeBack)
     contentBrowseEntries(innerPadding, swipeBack)

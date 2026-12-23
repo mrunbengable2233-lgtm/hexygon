@@ -18,11 +18,9 @@
 package com.github.zly2006.zhihu.markdown
 
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +37,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -46,6 +45,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -60,6 +60,7 @@ import com.github.zly2006.zhihu.ui.platform.rememberImageSaver
 import com.github.zly2006.zhihu.ui.platform.rememberImageSharer
 import com.github.zly2006.zhihu.ui.platform.rememberSystemUrlOpener
 import com.hrm.markdown.renderer.MarkdownImageData
+import kotlin.math.roundToInt
 
 /** 两套图片引擎共享平板预览预算；外部滚动正文用窗口可视高度，不用整篇正文高度。 */
 @Composable
@@ -106,21 +107,55 @@ fun RenderImage(
         openImageGallery(previewUrls, initialIndex)
     }
 
-    BoxWithConstraints(
+    val imageSizeModifier = if (imageBounds == null) {
+        Modifier.fillMaxWidth()
+    } else {
+        Modifier.layout { measurable, constraints ->
+            val maxBoundWidthPx = imageBounds.width.roundToPx().coerceAtLeast(1)
+            val maxBoundHeightPx = imageBounds.height.roundToPx().coerceAtLeast(1)
+            val availableWidthPx = if (constraints.hasBoundedWidth) constraints.maxWidth else maxBoundWidthPx
+            val widthLimitPx = minOf(availableWidthPx, maxBoundWidthPx, imageWidth ?: availableWidthPx)
+                .coerceAtLeast(0)
+            val targetWidthPx = if (imageAspectRatio != null) {
+                minOf(widthLimitPx, (maxBoundHeightPx * imageAspectRatio).roundToInt()).coerceAtLeast(0)
+            } else {
+                widthLimitPx
+            }
+            val targetHeightPx = if (imageAspectRatio != null && targetWidthPx > 0) {
+                (targetWidthPx / imageAspectRatio).roundToInt().coerceIn(0, maxBoundHeightPx)
+            } else {
+                null
+            }
+            val childConstraints = if (targetHeightPx != null) {
+                Constraints.fixed(
+                    width = targetWidthPx.coerceIn(constraints.minWidth, constraints.maxWidth),
+                    height = targetHeightPx.coerceIn(constraints.minHeight, constraints.maxHeight),
+                )
+            } else {
+                val clampedWidth = targetWidthPx.coerceIn(constraints.minWidth, constraints.maxWidth)
+                val maxH = if (constraints.hasBoundedHeight) {
+                    minOf(constraints.maxHeight, maxBoundHeightPx)
+                } else {
+                    maxBoundHeightPx
+                }.coerceAtLeast(constraints.minHeight)
+                Constraints(
+                    minWidth = clampedWidth,
+                    maxWidth = clampedWidth,
+                    minHeight = constraints.minHeight,
+                    maxHeight = maxH,
+                )
+            }
+            val placeable = measurable.measure(childConstraints)
+            layout(placeable.width, placeable.height) {
+                placeable.placeRelative(0, 0)
+            }
+        }
+    }
+
+    Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
-        val imageSizeModifier = if (imageBounds == null) {
-            Modifier.fillMaxWidth()
-        } else {
-            val widthLimit = minOf(maxWidth, imageBounds.width, imageWidth?.dp ?: maxWidth)
-            val displayWidth = if (imageAspectRatio != null) {
-                widthLimit.coerceAtMost(imageBounds.height * imageAspectRatio)
-            } else {
-                widthLimit
-            }
-            Modifier.width(displayWidth).heightIn(max = imageBounds.height)
-        }
         AsyncImage(
             model = rememberMarkdownImageModel(data.url),
             contentDescription = data.altText,
@@ -134,7 +169,7 @@ fun RenderImage(
             modifier = modifier
                 .then(imageSizeModifier)
                 .then(
-                    if (imageAspectRatio != null) {
+                    if (imageBounds == null && imageAspectRatio != null) {
                         Modifier.aspectRatio(imageAspectRatio)
                     } else {
                         Modifier
@@ -170,14 +205,16 @@ fun RenderImage(
                 },
         )
 
-        MarkdownImageMenu(
-            url = data.url,
-            expanded = expanded,
-            onDismiss = { expanded = false },
-            onViewImage = ::openGallery,
-            windowImageBounds = windowImageBounds,
-            windowPressPoint = windowPressPoint,
-        )
+        if (expanded) {
+            MarkdownImageMenu(
+                url = data.url,
+                expanded = expanded,
+                onDismiss = { expanded = false },
+                onViewImage = ::openGallery,
+                windowImageBounds = windowImageBounds,
+                windowPressPoint = windowPressPoint,
+            )
+        }
     }
 }
 

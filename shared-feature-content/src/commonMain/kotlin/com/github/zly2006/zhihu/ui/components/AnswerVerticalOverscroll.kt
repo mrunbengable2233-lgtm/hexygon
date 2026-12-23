@@ -73,6 +73,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -100,6 +101,7 @@ import kotlin.math.tanh
  * 上下 overscroll 切换回答容器。
  * 当内容滚动到顶部/底部边界后继续滑动，显示预览卡片并提供切换。
  * 预览卡片固定在正文视口边缘，正文移开时露出卡片；页面栏位不跟随位移。
+ * 开启 [enableMouseOverscroll] 后，可在头尾空白区域按住鼠标左键拖拽切换回答。
  */
 @Composable
 fun AnswerVerticalOverscroll(
@@ -112,8 +114,10 @@ fun AnswerVerticalOverscroll(
     scrollState: ScrollState,
     viewportPadding: PaddingValues,
     containerColor: Color,
+    canGoNext: Boolean = nextAnswer != null,
     answerSwitchSensitivity: Float = DEFAULT_ANSWER_SWITCH_SENSITIVITY,
     isContentNonScrollable: Boolean = scrollState.maxValue == 0,
+    enableMouseOverscroll: Boolean = false,
     onOverscrollOffsetChange: (Float) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
@@ -123,13 +127,14 @@ fun AnswerVerticalOverscroll(
     val triggerThresholdPx = with(density) {
         (TRIGGER_THRESHOLD_DP / normalizedAnswerSwitchSensitivity(answerSwitchSensitivity)).dp.toPx()
     }
+    val mouseSlopPx = with(density) { AppDimens.Space6.toPx() }
     val overscrollOffset = rememberAnswerOverscroll(maxOverscrollPx, triggerThresholdPx)
     val currentOnOverscrollOffsetChange by rememberUpdatedState(onOverscrollOffsetChange)
     LaunchedEffect(overscrollOffset) {
         snapshotFlow { overscrollOffset.value }.collect { currentOnOverscrollOffsetChange(it) }
     }
     val currentCanGoPrevious by rememberUpdatedState(previousAnswer != null)
-    val currentCanGoNext by rememberUpdatedState(nextAnswer != null)
+    val currentCanGoNext by rememberUpdatedState(canGoNext)
     val currentOnNavigatePrevious by rememberUpdatedState(onNavigatePrevious)
     val currentOnNavigateNext by rememberUpdatedState(onNavigateNext)
     val currentAtTop by rememberUpdatedState(isAtTop)
@@ -207,7 +212,90 @@ fun AnswerVerticalOverscroll(
                         if (offset < 0 && currentCanGoNext) currentOnNavigateNext()
                     },
                 )
-            },
+            }.then(
+                if (enableMouseOverscroll) {
+                    // 鼠标左键拖拽：在 Initial 阶段无损观察，不消费按下和起滑前移动，让正文点击与水平/斜向划词正常生效；
+                    // 越过阈值且在活跃边界做陡峭纵向拖拽时再于 Initial 阶段消费接管，突破底层 SelectionContainer 的抢占。
+                    Modifier.pointerInput(overscrollOffset, window.isWindowFocused) {
+                        if (!window.isWindowFocused) return@pointerInput
+                        awaitPointerEventScope {
+                            while (true) {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (down.type != PointerType.Mouse ||
+                                    !down.changedToDownIgnoreConsumed() ||
+                                    !currentEvent.isMousePrimaryActive(down) ||
+                                    !window.isWindowFocused
+                                ) {
+                                    continue
+                                }
+
+                                var dragging = false
+                                var rejected = false
+                                var released = false
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!window.isWindowFocused) {
+                                            if (dragging) change.consume()
+                                            break
+                                        }
+                                        if (!change.pressed) {
+                                            released = event.isMousePrimaryRelease(change)
+                                            if (dragging) change.consume()
+                                            break
+                                        }
+                                        if (!event.isMousePrimaryActive(change)) {
+                                            if (dragging) change.consume()
+                                            break
+                                        }
+                                        if (rejected) continue
+                                        if (event.type != PointerEventType.Move) continue
+
+                                        if (!dragging) {
+                                            val totalDx = change.position.x - down.position.x
+                                            val totalDy = change.position.y - down.position.y
+                                            if (abs(totalDy) <= mouseSlopPx && abs(totalDx) <= mouseSlopPx) {
+                                                continue
+                                            }
+                                            val isSteepVertical = abs(totalDy) > abs(totalDx) * MOUSE_VERTICAL_SLOPE_RATIO
+                                            val canPullDown = totalDy > 0f && currentAtTop() && currentCanGoPrevious
+                                            val canPullUp = totalDy < 0f && currentAtBottom() && currentCanGoNext
+                                            if (!isSteepVertical || (!canPullDown && !canPullUp)) {
+                                                rejected = true
+                                                continue
+                                            }
+                                            dragging = true
+                                            change.consume()
+                                            overscrollOffset.dragBy(
+                                                delta = totalDy - sign(totalDy) * mouseSlopPx,
+                                                previous = currentCanGoPrevious && currentAtTop(),
+                                                next = currentCanGoNext && currentAtBottom(),
+                                            )
+                                        } else {
+                                            change.consume()
+                                            overscrollOffset.dragBy(
+                                                delta = change.positionChange().y,
+                                                previous = currentCanGoPrevious && currentAtTop(),
+                                                next = currentCanGoNext && currentAtBottom(),
+                                            )
+                                        }
+                                    }
+                                } finally {
+                                    if (dragging) {
+                                        val commit = released && window.isWindowFocused
+                                        val offset = overscrollOffset.finish(commit)
+                                        if (offset > 0 && currentCanGoPrevious) currentOnNavigatePrevious()
+                                        if (offset < 0 && currentCanGoNext) currentOnNavigateNext()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         val direction by remember(overscrollOffset) {
             derivedStateOf {
@@ -221,7 +309,8 @@ fun AnswerVerticalOverscroll(
         }
         val showPrevious = direction == AnswerPreviewDirection.Previous
         val preview = if (showPrevious) previousAnswer else nextAnswer
-        if (direction != null && preview != null) {
+        val showFallbackNext = direction == AnswerPreviewDirection.Next && preview == null && canGoNext
+        if (direction != null && (preview != null || showFallbackNext)) {
             Box(
                 Modifier
                     .matchParentSize()
@@ -236,19 +325,34 @@ fun AnswerVerticalOverscroll(
                         }
                     },
             ) {
-                AnswerPreviewCard(
-                    authorName = preview.authorName,
-                    excerpt = preview.title,
-                    avatarUrl = preview.authorAvatarUrl,
-                    label = if (showPrevious) ContentStrings.previousAnswerFrom(preview.sourceLabel) else ContentStrings.nextAnswerFrom(preview.sourceLabel),
-                    icon = if (showPrevious) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,
-                    isTriggered = overscrollOffset.atThreshold,
-                    reverseLayout = !showPrevious,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(if (showPrevious) Alignment.TopCenter else Alignment.BottomCenter)
-                        .padding(vertical = AppDimens.Space8),
-                )
+                val cardModifier = Modifier
+                    .fillMaxWidth()
+                    .align(if (showPrevious) Alignment.TopCenter else Alignment.BottomCenter)
+                    .padding(vertical = AppDimens.Space8)
+                if (preview != null) {
+                    AnswerPreviewCard(
+                        authorName = preview.authorName,
+                        excerpt = preview.title,
+                        avatarUrl = preview.authorAvatarUrl,
+                        label = if (showPrevious) ContentStrings.previousAnswerFrom(preview.sourceLabel) else ContentStrings.nextAnswerFrom(preview.sourceLabel),
+                        icon = if (showPrevious) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,
+                        isTriggered = overscrollOffset.atThreshold,
+                        reverseLayout = !showPrevious,
+                        modifier = cardModifier,
+                    )
+                } else {
+                    AnswerPreviewCard(
+                        authorName = ContentStrings.nextAnswer,
+                        excerpt = "",
+                        avatarUrl = "",
+                        label = ContentStrings.swipeFurther,
+                        triggeredLabel = ContentStrings.releaseToSwitchAnswer,
+                        icon = Icons.Filled.ArrowDownward,
+                        isTriggered = overscrollOffset.atThreshold,
+                        reverseLayout = true,
+                        modifier = cardModifier,
+                    )
+                }
             }
         }
 
@@ -288,6 +392,7 @@ private fun AnswerPreviewCard(
     isTriggered: Boolean,
     reverseLayout: Boolean,
     modifier: Modifier = Modifier,
+    triggeredLabel: String = ContentStrings.releaseToSwitch,
 ) {
     val bgColor = if (isTriggered) {
         MaterialTheme.colorScheme.primaryContainer
@@ -322,7 +427,7 @@ private fun AnswerPreviewCard(
                 )
                 Spacer(Modifier.width(AppDimens.Space4))
                 Text(
-                    text = if (isTriggered) ContentStrings.releaseToSwitch else label,
+                    text = if (isTriggered) triggeredLabel else label,
                     style = MaterialTheme.typography.labelSmall,
                     color = contentColor,
                     fontWeight = if (isTriggered) FontWeight.Bold else FontWeight.Normal,
@@ -382,6 +487,7 @@ private fun AnswerPreviewCard(
 private const val MAX_OVERSCROLL_DP = 200f
 private const val TRIGGER_THRESHOLD_DP = 80f
 private const val DAMPING_FACTOR = 1.2f
+private const val MOUSE_VERTICAL_SLOPE_RATIO = 1.35f
 
 /** 鼠标不占有手势；Compose 的 cancel 是已消费的 up，不能按一次真实松手提交。 */
 internal suspend fun PointerInputScope.detectAnswerSwipe(
@@ -397,7 +503,7 @@ internal suspend fun PointerInputScope.detectAnswerSwipe(
             down = awaitFirstDown(requireUnconsumed = false, pass = pass)
         } while (
             currentEvent.type != PointerEventType.Press ||
-            (down.type != PointerType.Touch && down.type != PointerType.Stylus)
+            down.type == PointerType.Mouse
         )
         var started = false
         var released = false

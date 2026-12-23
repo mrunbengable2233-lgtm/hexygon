@@ -17,7 +17,6 @@
 
 package com.github.zly2006.zhihu.ui.components
 
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
@@ -29,8 +28,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Surface as MiuixSurface
 
 @Composable
-internal actual fun MiuixPageTurnSurface(
+internal actual fun MiuixFloatingControlSurface(
     modifier: Modifier,
+    shape: Shape,
     opacityFraction: Float,
     content: @Composable () -> Unit,
 ) {
@@ -38,7 +38,7 @@ internal actual fun MiuixPageTurnSurface(
     val foreground = colors.onSurfaceContainer.copy(alpha = opacityFraction)
     MiuixSurface(
         modifier = modifier,
-        shape = CircleShape,
+        shape = shape,
         color = colors.surfaceContainer.copy(alpha = opacityFraction),
         contentColor = foreground,
         shadowElevation = AppDimens.ElevationNone,

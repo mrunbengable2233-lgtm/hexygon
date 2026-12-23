@@ -235,7 +235,7 @@ fun SystemAndUpdateSettingsScreen(
             )
         }
 
-        var allowTelemetry by rememberSetting(settings, "allowTelemetry", true)
+        var allowTelemetry by rememberSetting(settings, "allowTelemetry", false)
         var aigcMarkingEnabled by rememberSetting(settings, AIGC_MARKING_ENABLED_PREFERENCE_KEY, false)
         SettingItemGroup(title = SettingsStrings.privacy) {
             SettingItemWithSwitch(

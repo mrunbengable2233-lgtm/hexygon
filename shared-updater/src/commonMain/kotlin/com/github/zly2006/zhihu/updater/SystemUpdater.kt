@@ -176,7 +176,7 @@ expect fun setSystemUpdateError(message: String, step: UpdateStep)
 
 expect val isApkUpdateInstallSupported: Boolean
 
-const val RELEASES_PAGE_URL = "https://github.com/zly2006/zhihu-plus-plus/releases"
+const val RELEASES_PAGE_URL = "https://github.com/mrunbengable2233-lgtm/hexygon/releases"
 
 internal suspend fun MutableStateFlow<SystemUpdateState>.runUpdateCheck(
     auto: Boolean,

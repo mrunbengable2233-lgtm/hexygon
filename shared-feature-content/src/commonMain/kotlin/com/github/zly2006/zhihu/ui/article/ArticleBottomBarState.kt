@@ -126,12 +126,12 @@ internal fun rememberArticleBottomBarState(
 
 @Composable
 internal fun rememberBottomBarAvoidingBringIntoViewSpec(
-    obscuredBottomPx: Float,
+    obscuredBottomPx: () -> Float,
     obscuredTopPx: Float? = null,
 ): BringIntoViewSpec {
     val density = LocalDensity.current
     val topInset by rememberUpdatedState(obscuredTopPx ?: with(density) { 110.dp.toPx() })
-    val bottomInset by rememberUpdatedState(obscuredBottomPx)
+    val currentObscuredBottomPx by rememberUpdatedState(obscuredBottomPx)
     return remember {
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(
@@ -139,7 +139,7 @@ internal fun rememberBottomBarAvoidingBringIntoViewSpec(
                 size: Float,
                 containerSize: Float,
             ): Float {
-                val effectiveContainerSize = (containerSize - bottomInset).coerceAtLeast(0f)
+                val effectiveContainerSize = (containerSize - currentObscuredBottomPx()).coerceAtLeast(0f)
                 val effectiveContainerTop = topInset.coerceAtMost(effectiveContainerSize)
                 val trailingEdge = offset + size
                 return when {

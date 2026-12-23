@@ -32,6 +32,7 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -160,7 +161,37 @@ fun DraggableFloatingPlacement(
     animateSnap: Boolean = true,
     defaultBottomGap: Dp = 0.dp,
     edgeMargin: Dp = 0.dp,
+    horizontalEdgeMargin: Dp = edgeMargin,
     content: @Composable (Modifier) -> Unit,
+) {
+    DraggableFloatingPlacement(
+        modifier = modifier,
+        preferenceName = preferenceName,
+        bottomAvoidance = bottomAvoidance,
+        initiallyOnLeft = initiallyOnLeft,
+        onlyVertical = onlyVertical,
+        animateSnap = animateSnap,
+        defaultBottomGap = defaultBottomGap,
+        edgeMargin = edgeMargin,
+        horizontalEdgeMargin = horizontalEdgeMargin,
+    ) { draggableModifier, _, _ ->
+        content(draggableModifier)
+    }
+}
+
+/** 支持贴边形态感知的浮控容器，向子内容暴露当前停靠侧与拖动状态。 */
+@Composable
+fun DraggableFloatingPlacement(
+    modifier: Modifier,
+    preferenceName: String? = null,
+    bottomAvoidance: Dp = 0.dp,
+    initiallyOnLeft: Boolean = false,
+    onlyVertical: Boolean = false,
+    animateSnap: Boolean = true,
+    defaultBottomGap: Dp = 0.dp,
+    edgeMargin: Dp = 0.dp,
+    horizontalEdgeMargin: Dp = edgeMargin,
+    content: @Composable (modifier: Modifier, dockedOnRight: Boolean, isDragging: Boolean) -> Unit,
 ) {
     val windowInfo = LocalWindowInfo.current
     val windowSize = windowInfo.containerSize
@@ -195,12 +226,23 @@ fun DraggableFloatingPlacement(
     val legacyY = remember(settings, placementKey) { settings?.getFloat("$preferenceName-y", Float.MAX_VALUE) ?: Float.MAX_VALUE }
     var maxOffset by remember(placementKey) { mutableStateOf<Offset?>(null) }
     var dragOffset by remember(placementKey) { mutableStateOf<Offset?>(null) }
+    val isDragging by remember(placementKey) { derivedStateOf { dragOffset != null } }
     val scope = rememberCoroutineScope()
     val bounds = maxOffset
     val defaultGapPx = with(density) { defaultBottomGap.toPx() }
     val edgeMarginPx = with(density) { edgeMargin.toPx().coerceAtLeast(0f) }
+    val horizontalEdgeMarginPx = with(density) { horizontalEdgeMargin.toPx().coerceAtLeast(0f) }
 
-    fun minX(max: Offset): Float = edgeMarginPx.coerceAtMost(max.x)
+    fun minX(max: Offset): Float = horizontalEdgeMarginPx.coerceAtMost(max.x)
+
+    val dockedOnRight = when {
+        onlyVertical -> true
+        onRight != null -> onRight == true
+        legacyX == Float.MAX_VALUE -> true
+        !legacyX.isFinite() -> !initiallyOnLeft
+        bounds != null -> legacyX > (minX(bounds) + bounds.x) / 2f
+        else -> !initiallyOnLeft
+    }
 
     fun position(max: Offset): Offset = Offset(
         x = when {
@@ -230,7 +272,7 @@ fun DraggableFloatingPlacement(
         modifier = Modifier.fillMaxSize(),
         content = {
             content(
-                modifier.pointerInput(placementKey, bounds, onlyVertical, animateSnap, windowInfo.isWindowFocused) {
+                modifier.pointerInput(placementKey, bounds, onlyVertical, animateSnap, horizontalEdgeMarginPx, windowInfo.isWindowFocused) {
                     if (bounds == null) return@pointerInput
                     var snap: Job? = null
                     try {
@@ -258,7 +300,7 @@ fun DraggableFloatingPlacement(
                                 if (previous != null) {
                                     val next = Offset(
                                         if (onlyVertical) bounds.x else (previous.x + amount.x).coerceIn(minX(bounds), bounds.x),
-                                        (previous.y + amount.y).coerceIn(0f, bounds.y),
+                                        (previous.y + amount.y).coerceAtLeast(0f).coerceAtMost(bounds.y),
                                     )
                                     moved = moved || next != previous
                                     dragOffset = next
@@ -299,6 +341,8 @@ fun DraggableFloatingPlacement(
                         dragOffset = null
                     }
                 },
+                dockedOnRight,
+                isDragging,
             )
         },
     ) { measurables, constraints ->
@@ -306,9 +350,9 @@ fun DraggableFloatingPlacement(
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else control.width
         val height = if (constraints.hasBoundedHeight) constraints.maxHeight else control.height
         val freeWidth = (width - control.width).coerceAtLeast(0).toFloat()
-        val margin = edgeMarginPx.coerceAtMost(freeWidth / 2f)
+        val horizontalMargin = horizontalEdgeMarginPx.coerceAtMost(freeWidth / 2f)
         val measuredMax = Offset(
-            freeWidth - margin,
+            (freeWidth - horizontalMargin).coerceAtLeast(horizontalMargin),
             (height - control.height - bottomAvoidance.toPx() - edgeMarginPx).coerceAtLeast(0f),
         )
         maxOffset = measuredMax

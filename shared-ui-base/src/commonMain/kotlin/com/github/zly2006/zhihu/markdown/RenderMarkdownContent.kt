@@ -21,7 +21,10 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -103,19 +106,22 @@ fun readingMarkdownStyle(
 ): ReadingMarkdownStyle {
     val defaults = MarkdownDefaults.typography()
     val layout = MarkdownDefaults.layout()
-    val textSize = 16.sp * fontSizePercent / 100
-    return ReadingMarkdownStyle(
-        typography = defaults.copy(
-            text = defaults.text.copy(fontSize = textSize, lineHeight = textSize * lineHeightPercent / 100),
-        ),
-        layout = layout.copy(blockSpacing = layout.blockSpacing * (blockSpacingPercent / 100f)),
-        latexConfig = LatexConfig(
-            fontSize = 18.sp * fontSizePercent / 100,
-            theme = LatexTheme.material3(MaterialTheme.colorScheme.copy(surface = Color.Transparent)),
-            fontFamilies = math.fontFamilies,
-            lineBreaking = LineBreakingConfig(enabled = true),
-        ),
-    )
+    val colorScheme = MaterialTheme.colorScheme
+    return remember(fontSizePercent, lineHeightPercent, blockSpacingPercent, math.fontFamilies, defaults, layout, colorScheme) {
+        val textSize = 16.sp * fontSizePercent / 100
+        ReadingMarkdownStyle(
+            typography = defaults.copy(
+                text = defaults.text.copy(fontSize = textSize, lineHeight = textSize * lineHeightPercent / 100),
+            ),
+            layout = layout.copy(blockSpacing = layout.blockSpacing * (blockSpacingPercent / 100f)),
+            latexConfig = LatexConfig(
+                fontSize = 18.sp * fontSizePercent / 100,
+                theme = LatexTheme.material3(colorScheme.copy(surface = Color.Transparent)),
+                fontFamilies = math.fontFamilies,
+                lineBreaking = LineBreakingConfig(enabled = true),
+            ),
+        )
+    }
 }
 
 @Composable
@@ -145,11 +151,27 @@ internal fun RenderMarkdownContent(
     removedSegmentHighlights: Map<String, Boolean>,
     segmentMetaStates: Map<String, SegmentInfoMeta>,
 ) {
-    val removedHighlightsSnapshot = removedSegmentHighlights.toMap()
-    val segmentMetaSnapshot = segmentMetaStates.toMap()
-    val commentDeltas = segmentCommentSnapshot?.asMap().orEmpty()
-    val ownCommentDeltas = segmentCommentSnapshot?.asMap(ownComments = true).orEmpty()
-    val inlineDecoration: (MarkdownInlineDecorationRequest) -> MarkdownInlineUnderline? =
+    val removedHighlightsSnapshot by remember(removedSegmentHighlights) {
+        derivedStateOf { if (removedSegmentHighlights.isEmpty()) emptyMap() else removedSegmentHighlights.toMap() }
+    }
+    val segmentMetaSnapshot by remember(segmentMetaStates) {
+        derivedStateOf { if (segmentMetaStates.isEmpty()) emptyMap() else segmentMetaStates.toMap() }
+    }
+    val commentDeltas by remember(segmentCommentSnapshot) {
+        derivedStateOf { segmentCommentSnapshot?.asMap().orEmpty() }
+    }
+    val ownCommentDeltas by remember(segmentCommentSnapshot) {
+        derivedStateOf { segmentCommentSnapshot?.asMap(ownComments = true).orEmpty() }
+    }
+    val inlineDecoration: (MarkdownInlineDecorationRequest) -> MarkdownInlineUnderline? = remember(
+        removedHighlightsSnapshot,
+        segmentMetaSnapshot,
+        commentDeltas,
+        ownCommentDeltas,
+        segmentUnderlineColor,
+        segmentCommentColor,
+        segmentCommentPainter,
+    ) {
         { request ->
             if (request.kind == InlineElementKinds.Highlight) {
                 request.attributes.toSegmentHighlightSpan()?.let { span ->
@@ -182,6 +204,13 @@ internal fun RenderMarkdownContent(
                 null
             }
         }
+    }
+    val currentOnLinkClick by rememberUpdatedState(onLinkClick)
+    val currentOpenImageGallery by rememberUpdatedState(openImageGallery)
+    val currentOnInlineElementClick by rememberUpdatedState(onInlineElementClick)
+    val currentOnCreateSegment by rememberUpdatedState(onCreateSegment)
+    val currentContainingSegmentProvider by rememberUpdatedState(containingSegmentProvider)
+    val currentOnCancelSegmentLike by rememberUpdatedState(onCancelSegmentLike)
     val math = rememberDefaultMarkdownMath(document)
     val style = readingMarkdownStyle(fontSize, lineHeight, blockSpacing, math)
     val imagePlugin = remember(previewImageUrls) {
@@ -199,21 +228,15 @@ internal fun RenderMarkdownContent(
     val plugins = remember(math.plugin, imagePlugin) {
         listOfNotNull(ZhihuVideoDirectivePlugin, imagePlugin, math.plugin)
     }
-    Markdown(
-        document = document,
-        enableScroll = enableScroll,
-        externalScrollState = scrollState.takeUnless { enableScroll },
-        enableSelection = selectable,
-        textSearchState = searchState?.rendererState,
-        // 默认 colors() 不投影当前 Material 色表，划线背景由装饰槽替代。
-        colors = MarkdownDefaults
-            .material3Colors()
-            .copy(highlight = Color.Transparent),
-        typography = style.typography,
-        layout = style.layout,
-        latexConfig = style.latexConfig,
-        components = MarkdownComponents(
-            header = math.header(header),
+    // 默认 colors() 不投影当前 Material 色表，划线背景由装饰槽替代。
+    val baseColors = MarkdownDefaults.material3Colors()
+    val markdownColors = remember(baseColors) {
+        baseColors.copy(highlight = Color.Transparent)
+    }
+    val resolvedHeader = remember(math, header) { math.header(header) }
+    val components = remember(resolvedHeader, footer, document, sourceHtml) {
+        MarkdownComponents(
+            header = resolvedHeader,
             footer = footer,
             selectionToolbar = { info, actions ->
                 SegmentSelectionToolbar(
@@ -221,20 +244,35 @@ internal fun RenderMarkdownContent(
                     actions = actions,
                     document = document,
                     sourceHtml = sourceHtml,
-                    onCreateSegment = onCreateSegment,
-                    containingSegmentOf = containingSegmentProvider,
-                    onCancelLike = onCancelSegmentLike,
+                    onCreateSegment = { range, openEditor -> currentOnCreateSegment(range, openEditor) },
+                    containingSegmentOf = { range -> currentContainingSegmentProvider(range) },
+                    onCancelLike = { range -> currentOnCancelSegmentLike(range) },
                 )
             },
-        ),
-        interactions = MarkdownInteractions(
-            onLinkClick = onLinkClick,
+        )
+    }
+    val interactions = remember(inlineDecoration) {
+        MarkdownInteractions(
+            onLinkClick = { currentOnLinkClick(it) },
             onImageClick = { event ->
-                openImageGallery(event.gallery.images.map { it.image.url }, event.gallery.initialIndex)
+                currentOpenImageGallery(event.gallery.images.map { it.image.url }, event.gallery.initialIndex)
             },
-            onInlineElementClick = onInlineElementClick,
+            onInlineElementClick = { currentOnInlineElementClick(it) },
             inlineDecoration = inlineDecoration,
-        ),
+        )
+    }
+    Markdown(
+        document = document,
+        enableScroll = enableScroll,
+        externalScrollState = scrollState.takeUnless { enableScroll },
+        enableSelection = selectable,
+        textSearchState = searchState?.rendererState,
+        colors = markdownColors,
+        typography = style.typography,
+        layout = style.layout,
+        latexConfig = style.latexConfig,
+        components = components,
+        interactions = interactions,
         directivePlugins = plugins,
     )
 }

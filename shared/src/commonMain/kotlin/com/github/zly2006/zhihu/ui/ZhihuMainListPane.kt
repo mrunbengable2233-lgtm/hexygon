@@ -189,6 +189,7 @@ internal fun ZhihuMainTabsSurface(
     }
     AppScaffold(
         modifier = Modifier.fillMaxSize().testTag("main_tabs_surface").nestedScroll(tabs.state.bottomBarScrollConnection),
+        sampleContent = showBottomBar && floatingBottomBar,
         bottomBar = {
             Box(Modifier.padding(bottom = playerPadding).heightIn(min = bottomPadding)) {
                 if (showBottomBar) {

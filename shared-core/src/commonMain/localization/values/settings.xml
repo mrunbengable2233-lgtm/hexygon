@@ -698,6 +698,11 @@
     <string name="no_settings_found_description">Try another keyword, such as “bottom bar”, “font size”, or “blocking”.</string>
     <string name="page_turn_summary">Volume-key page turning: %1$s · Page-turn buttons: %2$s · Positions are saved separately for portrait and landscape</string>
     <string name="list_separator">, </string>
+    <string name="external_keyboard_mouse">External keyboard and mouse</string>
+    <string name="external_keyboard_mouse_shortcuts">Keyboard and mouse shortcuts</string>
+    <string name="external_keyboard_mouse_shortcuts_description">Use arrow keys or Space to turn pages, R or F5 to refresh feeds, and [ ] or the mouse forward button to switch answers.</string>
+    <string name="mouse_drag_refresh_and_switch">Mouse drag to refresh and switch answers</string>
+    <string name="mouse_drag_refresh_and_switch_description">Hold the primary mouse button at the top of a list to pull to refresh, or drag vertically or horizontally on non-body blank, header, or footer areas of an answer to switch answers without affecting body text selection.</string>
     <plurals name="clear_exposure_count">
         <item quantity="one">Clear %1$d exposure record?</item>
         <item quantity="other">Clear %1$d exposure records?</item>

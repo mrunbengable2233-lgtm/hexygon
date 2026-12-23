@@ -44,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -65,6 +66,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollDispatcher
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
@@ -76,6 +79,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.github.zly2006.zhihu.i18n.WidgetsStrings
 import com.github.zly2006.zhihu.platform.SettingsStore
 import com.github.zly2006.zhihu.runtime.platform.rememberSettingsStore
+import com.github.zly2006.zhihu.ui.LocalArticleNavHost
+import com.github.zly2006.zhihu.ui.navigation.LocalAppNavEntry
 import com.github.zly2006.zhihu.ui.platform.isSoftwareKeyboardVisible
 import com.github.zly2006.zhihu.ui.rememberObservedSetting
 import com.github.zly2006.zhihu.ui.subscreens.DEFAULT_FAB_OPACITY
@@ -87,6 +92,7 @@ import com.github.zly2006.zhihu.ui.subscreens.PREF_PAGE_TURN_PERCENT
 import com.github.zly2006.zhihu.ui.subscreens.PREF_SHOW_CONTENT_END_MARKER
 import com.github.zly2006.zhihu.ui.subscreens.PREF_SHOW_PAGE_TURN_FAB
 import com.github.zly2006.zhihu.ui.subscreens.PREF_SHOW_PAGE_TURN_GUIDE
+import com.github.zly2006.zhihu.ui.subscreens.isExternalKeyboardMouseShortcutsSupported
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -103,20 +109,49 @@ enum class PageTurnCommand {
 /** 浮钮和标题只控制同一访问条目的视口；硬件按键仍由窗口统一分发。 */
 class PageTurnDispatcher {
     private val targets = mutableStateListOf<PageTurnTargetRegistration>()
+    private val answerSwitchTargets = mutableStateListOf<AnswerSwitchTargetRegistration>()
+    private var activeTextInputSessions by mutableIntStateOf(0)
+
     private val activeTarget: PageTurnTargetRegistration?
-        get() = targets.lastOrNull { it.isResumed() }
+        get() {
+            val maxPriority = targets.filter { it.isResumed() }.maxOfOrNull { it.priority } ?: return null
+            return targets.lastOrNull { it.isResumed() && it.priority == maxPriority }
+        }
 
     val hasActiveTarget: Boolean
         get() = activeTarget != null
+
+    val hasAnswerSwitchTarget: Boolean
+        get() = answerSwitchTargets.any { it.isResumed() }
+
+    val isTextInputActive: Boolean
+        get() = activeTextInputSessions > 0
+
+    fun beginTextInputSession() {
+        activeTextInputSessions += 1
+    }
+
+    fun endTextInputSession() {
+        activeTextInputSessions = (activeTextInputSessions - 1).coerceAtLeast(0)
+    }
 
     internal fun registerTarget(
         target: PageTurnTarget,
         pane: PageTurnPane?,
         showFabInViewport: Boolean,
+        priority: Int = 0,
         isResumed: () -> Boolean,
         keyboardEnabled: () -> Boolean,
     ): PageTurnTargetRegistration {
-        val registration = PageTurnTargetRegistration(this, target, pane, showFabInViewport, isResumed, keyboardEnabled)
+        val registration = PageTurnTargetRegistration(
+            dispatcher = this,
+            target = target,
+            pane = pane,
+            showFabInViewport = showFabInViewport,
+            priority = priority,
+            isResumed = isResumed,
+            keyboardEnabled = keyboardEnabled,
+        )
         targets += registration
         return registration
     }
@@ -153,6 +188,27 @@ class PageTurnDispatcher {
         targets.remove(registration)
         registration.commands.close()
     }
+
+    internal fun registerAnswerSwitchTarget(
+        priority: Int = 0,
+        isResumed: () -> Boolean = { true },
+        onPrevious: () -> Boolean,
+        onNext: () -> Boolean,
+    ): AnswerSwitchTargetRegistration {
+        val registration = AnswerSwitchTargetRegistration(this, priority, isResumed, onPrevious, onNext)
+        answerSwitchTargets += registration
+        return registration
+    }
+
+    internal fun unregisterAnswerSwitchTarget(registration: AnswerSwitchTargetRegistration) {
+        answerSwitchTargets.remove(registration)
+    }
+
+    fun dispatchAnswerSwitch(next: Boolean): Boolean {
+        val maxPriority = answerSwitchTargets.filter { it.isResumed() }.maxOfOrNull { it.priority } ?: return false
+        val target = answerSwitchTargets.lastOrNull { it.isResumed() && it.priority == maxPriority } ?: return false
+        return if (next) target.onNext() else target.onPrevious()
+    }
 }
 
 internal data class PageTurnRequest(
@@ -165,6 +221,7 @@ internal class PageTurnTargetRegistration(
     val target: PageTurnTarget,
     val pane: PageTurnPane?,
     val showFabInViewport: Boolean,
+    val priority: Int = 0,
     val isResumed: () -> Boolean,
     val keyboardEnabled: () -> Boolean,
 ) {
@@ -181,7 +238,24 @@ internal class PageTurnTargetRegistration(
     }
 }
 
+internal class AnswerSwitchTargetRegistration(
+    private val dispatcher: PageTurnDispatcher,
+    val priority: Int,
+    val isResumed: () -> Boolean,
+    val onPrevious: () -> Boolean,
+    val onNext: () -> Boolean,
+) {
+    private var closed = false
+
+    fun close() {
+        if (closed) return
+        closed = true
+        dispatcher.unregisterAnswerSwitchTarget(this)
+    }
+}
+
 val LocalPageTurnDispatcher = staticCompositionLocalOf(::PageTurnDispatcher)
+val LocalPageTurnPriority = compositionLocalOf { 0 }
 
 /** 每个可摆放的导航条目持有独立作用域，包括同一个窗口中并列的条目。 */
 class PageTurnPane
@@ -214,6 +288,7 @@ private fun PageTurnTargetRegistrationEffect(
 ): PageTurnTarget {
     val dispatcher = LocalPageTurnDispatcher.current
     val pane = LocalPageTurnPane.current
+    val priority = LocalPageTurnPriority.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     val keyboardEnabled by rememberUpdatedState(LocalPageTurnKeyboardEnabled.current)
@@ -247,12 +322,13 @@ private fun PageTurnTargetRegistrationEffect(
             if (scrolling && !target.pageTurnScrollInProgress) target.guideLineOffset = null
         }
     }
-    DisposableEffect(dispatcher, target, pane, showFabInViewport, active, lifecycle) {
+    DisposableEffect(dispatcher, target, pane, priority, showFabInViewport, active, lifecycle) {
         val registeredTarget = if (active) {
             dispatcher.registerTarget(
                 target = target,
                 pane = pane,
                 showFabInViewport = showFabInViewport,
+                priority = priority,
                 isResumed = {
                     lifecycleState == Lifecycle.State.RESUMED && lifecycle.currentState == Lifecycle.State.RESUMED
                 },
@@ -293,6 +369,45 @@ private fun PageTurnTargetRegistrationEffect(
         }
     }
     return target
+}
+
+@Composable
+fun RegisterAnswerSwitchTargetEffect(
+    active: Boolean,
+    onPrevious: () -> Boolean,
+    onNext: () -> Boolean,
+) {
+    val dispatcher = LocalPageTurnDispatcher.current
+    val priority = LocalPageTurnPriority.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateFlow.collectAsState()
+    val navHost = LocalArticleNavHost.current
+    val entryId = LocalAppNavEntry.current?.id
+    val overlays = LocalAppOverlayBlurController.current
+    val textToolbar = LocalTextToolbar.current
+    val currentPrevious by rememberUpdatedState(onPrevious)
+    val currentNext by rememberUpdatedState(onNext)
+    DisposableEffect(dispatcher, active, priority, lifecycle, navHost, entryId, overlays, textToolbar) {
+        val registration = if (active && isExternalKeyboardMouseShortcutsSupported) {
+            dispatcher.registerAnswerSwitchTarget(
+                priority = priority,
+                isResumed = {
+                    lifecycleState == Lifecycle.State.RESUMED &&
+                        lifecycle.currentState == Lifecycle.State.RESUMED &&
+                        (entryId == null || navHost == null || navHost.topEntryId == entryId) &&
+                        (overlays?.openedOverlayCount ?: 0) == 0 &&
+                        textToolbar.status != TextToolbarStatus.Shown
+                },
+                onPrevious = { currentPrevious() },
+                onNext = { currentNext() },
+            )
+        } else {
+            null
+        }
+        onDispose {
+            registration?.close()
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -347,7 +462,7 @@ private fun PageTurnButton(
         interactionSource = if (miuix) null else remember { MutableInteractionSource() },
     )
     if (miuix) {
-        MiuixPageTurnSurface(touchTarget, opacityFraction) {
+        MiuixFloatingControlSurface(touchTarget, CircleShape, opacityFraction) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 AppVerticalChevron(up, contentDescription = description)
             }

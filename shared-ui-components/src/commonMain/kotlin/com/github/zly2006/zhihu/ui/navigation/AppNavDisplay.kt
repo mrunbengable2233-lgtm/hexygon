@@ -32,6 +32,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.rememberLifecycleOwner
@@ -148,6 +154,7 @@ fun AppNavDisplay(
     val reading = definitions.definitions[Article::class]
     val searching = definitions.definitions[Search::class]
     val activeEntryId = interactiveEntryId?.takeIf(navHost::containsEntry)
+    var isMouseInput by remember { mutableStateOf(false) }
 
     /** 来源栏的父 owner 必须取自 NavDisplay 外，不能继承库内已降级、禁用的 covered entry。 */
     val paneLifecycleOwner = rememberLifecycleOwner(
@@ -185,7 +192,31 @@ fun AppNavDisplay(
             )
         }
         CompositionLocalProvider(*entryLocals) {
-            Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                if (event.type == PointerEventType.Move) {
+                                    // Main 阶段按子到父冒泡：页面内划词、鼠标拖拽刷新/切答、滑块等已优先消费；
+                                    // 剩余未消费的鼠标按下移动在此无条件截断，避免漏给外层 NavDisplay 触发误返回。
+                                    event.changes.forEach { change ->
+                                        if (change.type == PointerType.Mouse &&
+                                            change.pressed &&
+                                            !change.isConsumed &&
+                                            change.positionChange() != Offset.Zero
+                                        ) {
+                                            change.consume()
+                                            if (!isMouseInput) isMouseInput = true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+            ) {
                 definitions.Content(entry, entryWrapper)
                 overlayHost.layers.forEach { layer ->
                     key(layer.key) {
@@ -230,16 +261,41 @@ fun AppNavDisplay(
     val hostTransition = scoped(transition)
     val readingTransition = scoped(reading?.transition ?: transition)
     val searchingTransition = scoped(searching?.transition ?: transition)
+    val mouseTrackingModifier = modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.any { it.type == PointerType.Mouse }) {
+                    if (!isMouseInput) isMouseInput = true
+                } else if (event.type == PointerEventType.Press &&
+                    event.changes.any { it.type == PointerType.Touch || it.type == PointerType.Stylus }
+                ) {
+                    if (isMouseInput) isMouseInput = false
+                }
+            }
+        }
+    }
     NavDisplay(
         backStack = navHost.entries,
-        modifier = modifier,
+        modifier = mouseTrackingModifier,
         onBack = onBack,
         transition = hostTransition,
         effects = effects,
     ) {
         entry<AppNavEntry.Root>(contentKey = { it.id }, swipeDismiss = NavSwipeDirection.None) { scopedContent(it) }
-        entry<AppNavEntry.Page>(contentKey = { it.id }, swipeDismiss = current?.swipeDismiss) { scopedContent(it) }
-        entry<AppNavEntry.Reading>(contentKey = { it.id }, transition = readingTransition, swipeDismiss = reading?.swipeDismiss) { scopedContent(it) }
-        entry<AppNavEntry.Searching>(contentKey = { it.id }, transition = searchingTransition, swipeDismiss = searching?.swipeDismiss) { scopedContent(it) }
+        entry<AppNavEntry.Page>(
+            contentKey = { it.id },
+            swipeDismiss = if (isMouseInput) NavSwipeDirection.None else current?.swipeDismiss,
+        ) { scopedContent(it) }
+        entry<AppNavEntry.Reading>(
+            contentKey = { it.id },
+            transition = readingTransition,
+            swipeDismiss = if (isMouseInput) NavSwipeDirection.None else reading?.swipeDismiss,
+        ) { scopedContent(it) }
+        entry<AppNavEntry.Searching>(
+            contentKey = { it.id },
+            transition = searchingTransition,
+            swipeDismiss = if (isMouseInput) NavSwipeDirection.None else searching?.swipeDismiss,
+        ) { scopedContent(it) }
     }
 }

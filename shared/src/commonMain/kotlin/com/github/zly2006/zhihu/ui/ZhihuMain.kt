@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ScaffoldDefaults
@@ -151,7 +150,7 @@ fun ZhihuMain(
     val navEffects = navDisplayEffects(pageTransition == "aosp" && predictiveBackEnabled).let { effects ->
         if (predictiveBackEnabled) effects else effects.copy(enableCornerClip = false, dimAmount = 0f)
     }
-    val overlayBlurController = remember { AppOverlayBlurController() }
+    val overlayBlurController = LocalAppOverlayBlurController.current ?: remember { AppOverlayBlurController() }
     val overlayBlurRadius by animateDpAsState(
         targetValue = if (appBlurEnabled && overlayBlurController.openedOverlayCount > 0) AppDimens.OverlayBlurRadius else 0.dp,
         animationSpec = tween(180),
@@ -193,6 +192,7 @@ fun ZhihuMain(
     } else {
         NavSwipeDirection.None
     }
+    val articleSwipeBack = NavSwipeDirection.None
     BindRefreshShortcutPanes(refreshPrimaryEntry, refreshSecondaryEntry) {
         overlayEntry == null &&
             navHost.topEntryId == stacks.currentEntryId &&
@@ -329,6 +329,7 @@ fun ZhihuMain(
                     paneStateHolder.SaveableStateProvider("list") {
                         AppScaffold(
                             modifier = Modifier.fillMaxSize(),
+                            sampleContent = false,
                         ) { innerPadding ->
                             CompositionLocalProvider(
                                 LocalArticleNavHost provides navHost,
@@ -405,6 +406,7 @@ fun ZhihuMain(
                                         currentDestination = currentDestination,
                                         innerPadding = innerPadding,
                                         swipeBack = swipeBack,
+                                        articleSwipeBack = articleSwipeBack,
                                         reloadBottomBarPreferences = reloadBottomBarPreferences,
                                         blocklistSettingsNlpContent = blocklistSettingsNlpContent,
                                     )
@@ -417,7 +419,12 @@ fun ZhihuMain(
                 if (panes.showListDetail || panes.showDetailPane || panes.showMainStackListDetail || panes.hasMainReadingListContext || panes.hasOpenSecondaryDetail || stacks.detailTop == null) {
                     paneStateHolder.SaveableStateProvider("detail") {
                         // 隐藏时保存导航子树，独立窗口随所属页面暂停；改宽只调整原宿主布局。
-                        Box(if (panes.showListDetail || panes.showDetailPane || panes.showMainStackListDetail || panes.hasMainReadingListContext) Modifier.fillMaxSize() else Modifier.size(0.dp)) {
+                        Box(
+                            Modifier
+                                .retainVisibleConstraints(
+                                    panes.showListDetail || panes.showDetailPane || panes.showMainStackListDetail || panes.hasMainReadingListContext,
+                                ).fillMaxSize(),
+                        ) {
                             if (!panes.showMainStackListDetail || panes.hasOpenSecondaryDetail) {
                                 ZhihuMainDetailPane(
                                     visible = panes.detailPaneVisible,
@@ -466,6 +473,7 @@ fun ZhihuMain(
                                     navTransition = navTransition,
                                     navEffects = navEffects,
                                     swipeBack = swipeBack,
+                                    articleSwipeBack = articleSwipeBack,
                                     reloadBottomBarPreferences = reloadBottomBarPreferences,
                                     blocklistSettingsNlpContent = blocklistSettingsNlpContent,
                                 )

@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -155,6 +156,7 @@ internal fun ArticleMainContent(
     onContentReadyChange: (Boolean) -> Unit,
     answerDoubleTapModifier: Modifier,
     onAnswerDoubleTap: () -> Unit,
+    useMouseDrag: Boolean = false,
     bodyViewport: (@Composable (PaddingValues, @Composable () -> Unit) -> Unit)?,
 ) {
     val density = LocalDensity.current
@@ -173,6 +175,7 @@ internal fun ArticleMainContent(
     AppScaffold(
         modifier = Modifier.fillMaxSize().then(if (bodyViewport == null) titleScroll else Modifier),
         contentWindowInsets = WindowInsets.safeDrawing,
+        sampleContent = !isImmersiveMode,
         topBar = if (isImmersiveMode) {
             {}
         } else {
@@ -348,6 +351,7 @@ internal fun ArticleMainContent(
                                     scrollState = scrollState,
                                     pinAnswerDate = pinAnswerDate,
                                     useCards = useCards,
+                                    useMouseDrag = useMouseDrag,
                                     markdownSearch = markdownSearch,
                                     contentSearch = contentSearch,
                                     onContentReadyChange = onContentReadyChange,
@@ -363,21 +367,23 @@ internal fun ArticleMainContent(
                 } else {
                     val safePadding = WindowInsets.safeDrawing.asPaddingValues()
                     // 只扣仍可见的栏位；不缩短平时的正文滚动视口。
-                    val viewportPadding = if (isImmersiveMode) {
-                        innerPadding
-                    } else {
-                        object : PaddingValues by innerPadding {
-                            override fun calculateTopPadding(): Dp = maxOf(
-                                safePadding.calculateTopPadding(),
-                                innerPadding.calculateTopPadding() * (1f - topBarState.hiddenFraction.value),
-                            )
+                    val viewportPadding = remember(isImmersiveMode, innerPadding, safePadding, topBarState, bottomBarState, density) {
+                        if (isImmersiveMode) {
+                            innerPadding
+                        } else {
+                            object : PaddingValues by innerPadding {
+                                override fun calculateTopPadding(): Dp = maxOf(
+                                    safePadding.calculateTopPadding(),
+                                    innerPadding.calculateTopPadding() * (1f - topBarState.hiddenFraction.value),
+                                )
 
-                            override fun calculateBottomPadding(): Dp = maxOf(
-                                safePadding.calculateBottomPadding(),
-                                innerPadding.calculateBottomPadding() - with(density) {
-                                    if (bottomBarState.showSlot) bottomBarState.offset.value.toDp() else 0.dp
-                                },
-                            )
+                                override fun calculateBottomPadding(): Dp = maxOf(
+                                    safePadding.calculateBottomPadding(),
+                                    innerPadding.calculateBottomPadding() - with(density) {
+                                        if (bottomBarState.showSlot) bottomBarState.offset.value.toDp() else 0.dp
+                                    },
+                                )
+                            }
                         }
                     }
                     bodyViewport(viewportPadding) { ScrollableContent() }
@@ -674,6 +680,7 @@ private fun ArticleMainMarkdown(
     scrollState: ScrollState,
     pinAnswerDate: Boolean,
     useCards: Boolean,
+    useMouseDrag: Boolean,
     markdownSearch: MarkdownSearchState,
     contentSearch: ArticleContentSearchState,
     onContentReadyChange: (Boolean) -> Unit,
@@ -703,38 +710,37 @@ private fun ArticleMainMarkdown(
             searchState = markdownSearch.takeIf { contentSearch.visible },
             onContentReadyChange = onContentReadyChange,
             header = {},
-            footer = {
-                ArticleVideoAttachmentContent(viewModel.attachment)
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.Start,
-                ) {
-                    if (!pinAnswerDate || (article.type == ArticleType.Article && viewModel.ipInfo != null)) {
-                        ArticleFooterDivider(useCards)
-                    }
-                    if (!pinAnswerDate) {
-                        ArticleDateTexts(viewModel)
-                    }
-                    if (article.type == ArticleType.Article && viewModel.ipInfo != null) {
-                        Text(
-                            ContentStrings.ipLocation(viewModel.ipInfo),
-                            color = skin.onSurfaceVariantSummary,
-                            style = skin.footnote2,
-                        )
-                    }
-                    if (accountStore.session.login && viewModel.paidContentActionVisible) {
-                        AppTextButton(
-                            text = if (viewModel.isLoadingFullContent) ContentStrings.loadingEllipsis else ContentStrings.loadFullContent,
-                            onClick = { viewModel.loadFullContent(environment) },
-                            enabled = !viewModel.isLoadingFullContent,
-                        )
-                    }
-                }
-                ContentEndMarker()
-                Spacer(modifier = Modifier.height((16 + 36).dp))
-            },
         )
     }
+    // 页尾元数据与底部留白放在 RenderMarkdown 外，避免文档级选区手势拦截非正文区域的鼠标拖拽。
+    ArticleVideoAttachmentContent(viewModel.attachment)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        if (!pinAnswerDate || (article.type == ArticleType.Article && viewModel.ipInfo != null)) {
+            ArticleFooterDivider(useCards)
+        }
+        if (!pinAnswerDate) {
+            ArticleDateTexts(viewModel)
+        }
+        if (article.type == ArticleType.Article && viewModel.ipInfo != null) {
+            Text(
+                ContentStrings.ipLocation(viewModel.ipInfo),
+                color = skin.onSurfaceVariantSummary,
+                style = skin.footnote2,
+            )
+        }
+        if (accountStore.session.login && viewModel.paidContentActionVisible) {
+            AppTextButton(
+                text = if (viewModel.isLoadingFullContent) ContentStrings.loadingEllipsis else ContentStrings.loadFullContent,
+                onClick = { viewModel.loadFullContent(environment) },
+                enabled = !viewModel.isLoadingFullContent,
+            )
+        }
+    }
+    ContentEndMarker()
+    Spacer(modifier = Modifier.height(if (useMouseDrag) AppDimens.Space80 else (16 + 36).dp))
 }
 
 @Composable

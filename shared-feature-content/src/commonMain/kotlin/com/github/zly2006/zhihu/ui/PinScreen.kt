@@ -310,7 +310,7 @@ fun PinScreen(
                     val density = LocalDensity.current
                     searchState.rememberBringIntoViewSpec(
                         obscuredTopPx = with(density) { contentPadding.calculateTopPadding().toPx() },
-                        obscuredBottomPx = with(density) { contentPadding.calculateBottomPadding().toPx() },
+                        obscuredBottomPx = { with(density) { contentPadding.calculateBottomPadding().toPx() } },
                         fallback = fallback,
                     )
                 } else {

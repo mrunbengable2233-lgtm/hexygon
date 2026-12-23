@@ -49,11 +49,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.github.zly2006.zhihu.ui.navigation.LocalAppNavEntry
 
-internal val LocalRefreshShortcutDispatcher = staticCompositionLocalOf<RefreshShortcutDispatcher?> { null }
+val LocalRefreshShortcutDispatcher = staticCompositionLocalOf<RefreshShortcutDispatcher?> { null }
 private val LocalRefreshShortcutActive = staticCompositionLocalOf<() -> Boolean> { { true } }
 
 /** 导航访问 ID 标识栏位；无对应刷新动作时不把快捷键转发给其他栏。 */
-internal class RefreshShortcutDispatcher {
+class RefreshShortcutDispatcher {
     private class Panes(
         val primary: String?,
         val secondary: String?,
@@ -155,11 +155,11 @@ fun RegisterRefreshShortcut(onRefresh: () -> Unit) {
 }
 
 /** 浏览器的强制重载组合键留给宿主。 */
-internal fun KeyEvent.isRefreshShortcut(): Boolean = type == KeyEventType.KeyDown &&
+internal fun KeyEvent.isRefreshShortcut(allowPlainR: Boolean = false): Boolean = type == KeyEventType.KeyDown &&
     !isAltPressed &&
     !isShiftPressed &&
     when (key) {
         Key.F5 -> !isCtrlPressed && !isMetaPressed
-        Key.R -> isCtrlPressed != isMetaPressed
+        Key.R -> (isCtrlPressed != isMetaPressed) || (allowPlainR && !isCtrlPressed && !isMetaPressed)
         else -> false
     }

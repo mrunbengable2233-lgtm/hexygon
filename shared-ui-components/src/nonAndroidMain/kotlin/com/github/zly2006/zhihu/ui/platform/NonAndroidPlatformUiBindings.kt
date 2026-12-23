@@ -34,6 +34,9 @@ actual fun isSoftwareKeyboardVisible(): Boolean = !isJvm && WindowInsets.ime.get
 actual fun Modifier.exportTestTagsForUiAutomation(): Modifier = this
 
 @Composable
+actual fun Modifier.readerEdgeGestureExclusion(): Modifier = this
+
+@Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = NavigationEventHandler(
     state = rememberNavigationEventState(NavigationEventInfo.None),
     isForwardEnabled = false,

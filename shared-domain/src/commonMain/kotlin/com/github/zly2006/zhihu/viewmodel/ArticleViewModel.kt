@@ -442,7 +442,7 @@ class ArticleViewModel(
         }
     }
 
-    /** 把回答详情写入页面状态、记入浏览历史、接上回答切换导航，再拉社交文案和赞同者。 */
+    /** 把回答详情写入页面状态、记入浏览历史、接上回答切换导航，并并发预取相邻回答及拉取社交文案和赞同者。 */
     private suspend fun applyLoadedAnswer(
         environment: ArticleLoadEnvironment,
         answer: DataHolder.Answer,
@@ -507,22 +507,32 @@ class ArticleViewModel(
             environment.recordContentOpenEvent(article, answer.question.id)
         }
         val navigator = withContext(Dispatchers.Main.immediate) {
-            if (answerNavigationAttached) null else registerInAnswerNavigation(environment)
+            if (answerNavigationAttached) {
+                null
+            } else {
+                registerInAnswerNavigation(environment)?.also { answerNavigationAttached = true }
+            }
+        }
+        if (navigator != null) {
+            viewModelScope.launch {
+                try {
+                    // 等待期间其他页面可能接管了导航，此时不为已失效的来源预取。
+                    if (navigator === environment.answerSwitchState.navigator) {
+                        if (navigator.currentAnswerIndex >= navigator.answerHistory.size - 1) {
+                            navigator.prefetchNext(article.id)
+                        }
+                        navigator.prefetchPrevious()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    answerNavigationAttached = false
+                    AppLog.w("ArticleViewModel", "Failed to prefetch adjacent answers", e)
+                }
+            }
         }
         loadAnswerRelationshipEndorsement(environment)
         loadMoreVoters(environment, reset = true)
-
-        if (navigator == null) return
-        withContext(Dispatchers.Main.immediate) {
-            // 等待期间其他页面可能接管了导航，此时不为已失效的来源预取。
-            if (navigator === environment.answerSwitchState.navigator) {
-                if (navigator.currentAnswerIndex >= navigator.answerHistory.size - 1) {
-                    navigator.prefetchNext(article.id)
-                }
-                navigator.prefetchPrevious()
-            }
-            answerNavigationAttached = true
-        }
     }
 
     /**

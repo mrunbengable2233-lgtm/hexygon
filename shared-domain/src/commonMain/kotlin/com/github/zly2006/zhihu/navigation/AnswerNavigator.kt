@@ -152,10 +152,29 @@ abstract class AnswerNavigator(
 
     protected abstract fun consumePrevious()
 
+    protected open fun nextCandidate(): Article? = null
+
     /** 前序队列是来源数据，不是访问历史。只有完整回答确实可用时才能消费队首。 */
     protected open val previousAnswerPreview: CachedAnswerContent?
         get() {
             val article = previousCandidate() ?: return null
+            return CachedAnswerContent(
+                article = article,
+                title = article.title,
+                authorName = article.authorName,
+                authorBio = article.authorBio,
+                authorAvatarUrl = article.avatarSrc.orEmpty(),
+                content = "",
+                voteUpCount = 0,
+                commentCount = 0,
+                sourceLabel = sourceName,
+            )
+        }
+
+    /** 后续队列是来源数据，不是访问历史；在预取完成前先提供元数据预览，避免拖拽和快捷键被慢网阻塞。 */
+    protected open val nextAnswerPreview: CachedAnswerContent?
+        get() {
+            val article = nextCandidate() ?: return null
             return CachedAnswerContent(
                 article = article,
                 title = article.title,
@@ -180,8 +199,15 @@ abstract class AnswerNavigator(
         get() = if (currentAnswerIndex in 0 until answerHistory.size - 1) {
             answerHistory[currentAnswerIndex + 1]
         } else {
-            nextAnswerContent
+            nextAnswerContent ?: nextAnswerPreview
         }
+
+    /** 来源是否仍可能有未拉取的下一个回答；供 UI 在预取完成前允许按需调用 [loadNext]。 */
+    protected open val hasMoreNextCandidates: Boolean
+        get() = false
+
+    val canLoadNext: Boolean
+        get() = nextAnswer != null || hasMoreNextCandidates
 
     /** 将当前回答推入历史，截断前向分支。 */
     fun pushAnswer(cached: CachedAnswerContent) {
@@ -330,7 +356,7 @@ class QuestionAnswerNavigator(
             .forEach { deque.addLast(it) }
     }
     private val hasInitialNextAnswers = pendingInitialNextAnswers.isNotEmpty()
-    private val destinations = ArrayDeque<Article>()
+    private val destinations = mutableStateListOf<Article>()
     private val previousQueue = mutableStateListOf<Article>().also { list ->
         list.addAll(initialPreviousAnswers.filter { it.type == ArticleType.Answer })
     }
@@ -340,9 +366,17 @@ class QuestionAnswerNavigator(
         set.addAll(previousQueue.map { it.id })
     }
     private val knownOpenedIds = mutableSetOf<Long>()
-    private var initialNextAnswersProcessed = false
-    private var nextSourceExhausted = initialNextUrl == "" && !hasInitialNextAnswers
+    private var initialNextAnswersProcessed by mutableStateOf(false)
+    private var nextSourceExhausted by mutableStateOf(initialNextUrl == "" && !hasInitialNextAnswers)
     private val fetchedUrls = mutableSetOf<String>()
+
+    override val hasMoreNextCandidates: Boolean
+        get() = destinations.isNotEmpty() ||
+            (hasInitialNextAnswers && !initialNextAnswersProcessed) ||
+            (questionId > 0L && !nextSourceExhausted)
+
+    override fun nextCandidate(): Article? =
+        destinations.firstOrNull() ?: pendingInitialNextAnswers.firstOrNull().takeIf { !initialNextAnswersProcessed }
 
     override suspend fun remainingAnswersSnapshot(
         currentArticleId: Long,
@@ -446,7 +480,7 @@ class QuestionAnswerNavigator(
             }
             partition.nextCandidates.forEach { article ->
                 if (enqueuedNextIds.add(article.id)) {
-                    destinations.addLast(article)
+                    destinations.add(article)
                 }
             }
             if (processingInitialNextAnswers) {
@@ -465,12 +499,12 @@ class QuestionAnswerNavigator(
         val prefetched = nextAnswerContent
         if (prefetched != null) {
             nextAnswerContent = null
-            destinations.removeFirstOrNull()
+            if (destinations.isNotEmpty()) destinations.removeAt(0)
             return@withLock prefetched.article
         }
         ensureDestinationsLocked(-1L, 1)
         ensureOwnerActive()
-        destinations.removeFirstOrNull()
+        if (destinations.isEmpty()) null else destinations.removeAt(0)
     }
 
     override suspend fun prefetchNext(currentArticleId: Long) = queueMutex.withLock {
@@ -501,10 +535,10 @@ class CollectionAnswerNavigator(
     environment: ZhihuApiEnvironment,
 ) : AnswerNavigator("「$collectionTitle」", environment) {
     private val enqueuedNextIds = mutableSetOf<Long>()
-    private val queue = ArrayDeque<Article>().also { deque ->
+    private val queue = mutableStateListOf<Article>().also { list ->
         initialNextItems.forEach { item ->
             val article = item.content.navDestination as? Article
-            if (article?.type == ArticleType.Answer && enqueuedNextIds.add(article.id)) deque.add(article)
+            if (article?.type == ArticleType.Answer && enqueuedNextIds.add(article.id)) list.add(article)
         }
     }
 
@@ -516,8 +550,13 @@ class CollectionAnswerNavigator(
         }
     }
 
-    private var nextPageUrl: String = initialNextUrl
-    private var prefetchedArticle: Article? = null
+    private var nextPageUrl: String by mutableStateOf(initialNextUrl)
+    private var prefetchedArticle: Article? by mutableStateOf(null)
+
+    override val hasMoreNextCandidates: Boolean
+        get() = prefetchedArticle != null || queue.isNotEmpty() || nextPageUrl.isNotEmpty()
+
+    override fun nextCandidate(): Article? = prefetchedArticle ?: queue.firstOrNull()
 
     override suspend fun remainingAnswersSnapshot(
         currentArticleId: Long,
@@ -578,7 +617,7 @@ class CollectionAnswerNavigator(
         val article = prefetchedArticle ?: queue.firstOrNull() ?: return@withLock
         ensureOwnerActive()
         if (prefetchedArticle == null) {
-            prefetchedArticle = queue.removeFirstOrNull()
+            prefetchedArticle = if (queue.isEmpty()) null else queue.removeAt(0)
         }
         nextAnswerContent = loadCandidate(article)
     }
@@ -598,7 +637,7 @@ class CollectionAnswerNavigator(
         }
         ensureQueueLocked(1)
         ensureOwnerActive()
-        queue.removeFirstOrNull()
+        if (queue.isEmpty()) null else queue.removeAt(0)
     }
 }
 
@@ -618,20 +657,23 @@ class PaginationInfoNavigator(
     private val enqueuedNextIds = mutableSetOf<Long>()
 
     // 前进队列（有序，无重复）
-    private val nextQueue = ArrayDeque<Long>().also { queue ->
+    private val nextQueue = mutableStateListOf<Long>().also { queue ->
         initialPaginationInfo.nextAnswerIds.forEach { id ->
-            if (enqueuedNextIds.add(id)) queue.addLast(id)
+            if (enqueuedNextIds.add(id)) queue.add(id)
         }
     }
 
     // 后退队列：firstOrNull() 为最近的上一个回答
-    private val prevQueue = ArrayDeque<Long>().also { it.addAll(initialPaginationInfo.prevAnswerIds) }
+    private val prevQueue = mutableStateListOf<Long>().also { it.addAll(initialPaginationInfo.prevAnswerIds) }
 
     // 续链用：记录最后已知的 answerId，下次 nextQueue 耗尽时从此续链
-    private var lastKnownNextId: Long? = nextQueue.lastOrNull()
+    private var lastKnownNextId: Long? by mutableStateOf(nextQueue.lastOrNull())
 
     // 用于 prevQueue 去重
     private val enqueuedPrevIds = mutableSetOf<Long>().also { it.addAll(initialPaginationInfo.prevAnswerIds) }
+
+    override val hasMoreNextCandidates: Boolean
+        get() = nextQueue.isNotEmpty() || lastKnownNextId != null
 
     override suspend fun remainingAnswersSnapshot(
         currentArticleId: Long,
@@ -662,12 +704,31 @@ class PaginationInfoNavigator(
             )
         }
 
+    override val nextAnswerPreview: CachedAnswerContent?
+        get() = nextCandidate()?.let { article ->
+            CachedAnswerContent(
+                article = article,
+                title = DomainStrings.loading,
+                authorName = "",
+                authorBio = "",
+                authorAvatarUrl = "",
+                content = "",
+                voteUpCount = 0,
+                commentCount = 0,
+                sourceLabel = sourceName,
+            )
+        }
+
+    override fun nextCandidate(): Article? = nextQueue.firstOrNull()?.let { id ->
+        Article(id = id, type = ArticleType.Answer)
+    }
+
     override fun previousCandidate(): Article? = prevQueue.firstOrNull()?.let { id ->
         Article(id = id, type = ArticleType.Answer)
     }
 
     override fun consumePrevious() {
-        prevQueue.removeFirst()
+        prevQueue.removeAt(0)
     }
 
     private suspend fun ensureNextQueueLocked(minimumCount: Int) {
@@ -687,7 +748,7 @@ class PaginationInfoNavigator(
                 return
             }
             pagination.nextAnswerIds.forEach { newId ->
-                if (enqueuedNextIds.add(newId)) nextQueue.addLast(newId)
+                if (enqueuedNextIds.add(newId)) nextQueue.add(newId)
             }
             lastKnownNextId = pagination.nextAnswerIds.lastOrNull()
             // 续链时同步填充 prevQueue
@@ -695,7 +756,7 @@ class PaginationInfoNavigator(
             pagination.prevAnswerIds.asReversed().forEach { newId ->
                 if (enqueuedPrevIds.add(newId) && newId !in historyIds) {
                     previousAnswerContent = null
-                    prevQueue.addFirst(newId)
+                    prevQueue.add(0, newId)
                 }
             }
         }
@@ -707,7 +768,7 @@ class PaginationInfoNavigator(
         if (prefetched != null) {
             nextAnswerContent = null
             // prefetchNext 使用 firstOrNull() 不弹出队列，此处消费时统一弹出
-            val dequeued = nextQueue.removeFirstOrNull()
+            val dequeued = if (nextQueue.isEmpty()) null else nextQueue.removeAt(0)
             if (dequeued != null && dequeued != prefetched.article.id) {
                 AppLog.w(
                     "PaginationInfoNavigator",
@@ -718,7 +779,7 @@ class PaginationInfoNavigator(
         }
         ensureNextQueueLocked(1)
         ensureOwnerActive()
-        val id = nextQueue.removeFirstOrNull() ?: return@withLock null
+        val id = (if (nextQueue.isEmpty()) null else nextQueue.removeAt(0)) ?: return@withLock null
         Article(id = id, type = ArticleType.Answer)
     }
 

@@ -29,13 +29,11 @@ import io.ktor.client.request.headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.Url
 import io.ktor.http.decodeURLPart
-import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-const val ZHIHU_PLUS_PLUS_GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/zly2006/zhihu-plus-plus/releases/latest"
-const val ZHIHU_PLUS_PLUS_REDEN_LATEST_RELEASE_URL = "https://redenmc.com/api/zhihu/releases/latest"
-const val ZHIHU_PLUS_PLUS_GITHUB_NIGHTLY_RELEASE_URL = "https://api.github.com/repos/zly2006/zhihu-plus-plus/releases/tags/nightly"
+const val ZHIHU_PLUS_PLUS_GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/mrunbengable2233-lgtm/hexygon/releases/latest"
+const val ZHIHU_PLUS_PLUS_GITHUB_NIGHTLY_RELEASE_URL = "https://api.github.com/repos/mrunbengable2233-lgtm/hexygon/releases/tags/nightly"
 
 @Serializable
 data class GithubRelease(
@@ -91,7 +89,10 @@ private fun isReleaseUrl(value: String, assetName: String? = null): Boolean = ru
         url.user == null &&
         url.password == null &&
         segments.size == (if (assetName == null) 6 else 7) &&
-        segments.take(4) == listOf("", "zly2006", "zhihu-plus-plus", "releases") &&
+        segments[0].isEmpty() &&
+        segments[1].equals("mrunbengable2233-lgtm", ignoreCase = true) &&
+        segments[2].equals("hexygon", ignoreCase = true) &&
+        segments[3] == "releases" &&
         segments[5].isReleasePathSegment() &&
         if (assetName == null) {
             segments[4] == "tag"
@@ -113,7 +114,7 @@ internal fun GithubAsset.verifySha256(actualSha256: String) {
 }
 
 internal fun GithubRelease.officialReleasePageUrl(): String = htmlUrl?.takeIf { isReleaseUrl(it) }
-    ?: "https://github.com/zly2006/zhihu-plus-plus/releases"
+    ?: RELEASES_PAGE_URL
 
 fun extractGithubReleaseNotes(body: String): String = body
     .replace("\r\n", "\n")
@@ -124,16 +125,7 @@ fun extractGithubReleaseNotes(body: String): String = body
 suspend fun fetchLatestZhihuRelease(
     client: HttpClient,
     githubToken: String?,
-): GithubRelease = runCatching {
-    client
-        .get(ZHIHU_PLUS_PLUS_REDEN_LATEST_RELEASE_URL) {
-            timeout { requestTimeoutMillis = 15_000 }
-        }.raiseForStatus()
-        .body<GithubRelease>()
-}.getOrElse { error ->
-    if (error is CancellationException) throw error
-    null
-} ?: client
+): GithubRelease = client
     .get(ZHIHU_PLUS_PLUS_GITHUB_LATEST_RELEASE_URL) {
         timeout { requestTimeoutMillis = 15_000 }
         githubToken?.let { token ->

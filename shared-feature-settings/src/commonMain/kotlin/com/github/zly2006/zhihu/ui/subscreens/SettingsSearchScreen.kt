@@ -302,6 +302,28 @@ private fun buildSettingsSearchEntries(sharedMainNavigationBarAvailable: Boolean
     add(SettingsSearchEntry("appearance.showSearchHotSearch", SettingsStrings.showHotSearches, SettingsSearchSection.Navigation, SettingsStrings.searchHotSearchesDescription, Account.NavigationSettings(setting = "showSearchHotSearch"), searchAliases(SettingsSearchStrings::appearanceShowSearchHotSearch)))
     add(SettingsSearchEntry("appearance.showSearchHistory", SettingsStrings.recordSearchHistory, SettingsSearchSection.Navigation, SettingsStrings.searchHistoryDescription, Account.NavigationSettings(setting = "showSearchHistory"), searchAliases(SettingsSearchStrings::appearanceShowSearchHistory)))
     add(SettingsSearchEntry("navigation.pageTransition", SettingsStrings.pageTransition, SettingsSearchSection.Navigation, SettingsStrings.searchPageTransitionDescription, Account.NavigationSettings(setting = PAGE_TRANSITION_PREFERENCE_KEY), searchAliases(SettingsSearchStrings::navigationPageTransition)))
+    if (isExternalKeyboardMouseShortcutsSupported) {
+        add(
+            SettingsSearchEntry(
+                id = "navigation.externalKeyboardMouseShortcuts",
+                title = SettingsStrings.externalKeyboardMouseShortcuts,
+                section = SettingsSearchSection.Navigation,
+                description = SettingsStrings.externalKeyboardMouseShortcutsDescription,
+                destination = Account.NavigationSettings(setting = PREF_EXTERNAL_KEYBOARD_MOUSE_SHORTCUTS),
+                keywords = searchAliases(SettingsSearchStrings::navigationExternalKeyboardMouseShortcuts),
+            ),
+        )
+    }
+    add(
+        SettingsSearchEntry(
+            id = "navigation.mouseDragRefreshAndSwitch",
+            title = SettingsStrings.mouseDragRefreshAndSwitch,
+            section = SettingsSearchSection.Navigation,
+            description = SettingsStrings.mouseDragRefreshAndSwitchDescription,
+            destination = Account.NavigationSettings(setting = PREF_MOUSE_DRAG_REFRESH_AND_SWITCH),
+            keywords = searchAliases(SettingsSearchStrings::navigationMouseDragRefreshAndSwitch),
+        ),
+    )
     add(SettingsSearchEntry("appearance.appBlur", SettingsStrings.floatingGlass, SettingsSearchSection.Appearance, SettingsStrings.searchFloatingGlassDescription, Account.AppearanceSettings(setting = APP_BLUR_PREFERENCE_KEY), searchAliases(SettingsSearchStrings::appearanceAppBlur)))
     if (sharedMainNavigationBarAvailable) {
         add(SettingsSearchEntry("appearance.floatingBottomBar", SettingsStrings.floatingBottomBar, SettingsSearchSection.Appearance, SettingsStrings.searchFloatingBarDescription, Account.AppearanceSettings(setting = FLOATING_BOTTOM_BAR_PREFERENCE_KEY), searchAliases(SettingsSearchStrings::appearanceFloatingBottomBar)))

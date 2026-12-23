@@ -19,6 +19,7 @@ package com.github.zly2006.zhihu.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,7 +53,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -68,6 +73,7 @@ import com.github.zly2006.zhihu.i18n.ContentStrings
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 /**
  * 左右 overscroll 切换回答容器。
@@ -84,6 +90,7 @@ fun AnswerHorizontalOverscroll(
     previousContent: (@Composable () -> Unit)?,
     nextContent: (@Composable () -> Unit)?,
     answerSwitchSensitivity: Float = DEFAULT_ANSWER_SWITCH_SENSITIVITY,
+    enableMouseOverscroll: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -94,8 +101,11 @@ fun AnswerHorizontalOverscroll(
     val triggerThresholdPx = with(density) {
         (HORIZONTAL_TRIGGER_THRESHOLD_DP / normalizedAnswerSwitchSensitivity(answerSwitchSensitivity)).dp.toPx()
     }
+    val mouseSlopPx = with(density) { AppDimens.Space6.toPx() }
 
     val overscrollOffset = rememberAnswerOverscroll(maxOverscrollPx, triggerThresholdPx)
+    val currentCanGoPrevious by rememberUpdatedState(canGoPrevious)
+    val currentCanGoNext by rememberUpdatedState(canGoNext)
     val currentNavigatePrevious by rememberUpdatedState(onNavigatePrevious)
     val currentNavigateNext by rememberUpdatedState(onNavigateNext)
     var containerWidthPx by remember { mutableFloatStateOf(0f) }
@@ -106,20 +116,119 @@ fun AnswerHorizontalOverscroll(
             .testTag("answer_horizontal_overscroll")
             .clipToBounds()
             .onSizeChanged { containerWidthPx = it.width.toFloat() }
-            .pointerInput(canGoPrevious, canGoNext, overscrollOffset, window.isWindowFocused) {
+            .pointerInput(overscrollOffset, window.isWindowFocused) {
                 if (!window.isWindowFocused) return@pointerInput
                 detectAnswerSwipe(
                     orientation = Orientation.Horizontal,
                     pass = PointerEventPass.Main,
-                    onDrag = { delta -> overscrollOffset.dragBy(delta, canGoPrevious, canGoNext) },
+                    onDrag = { delta -> overscrollOffset.dragBy(delta, currentCanGoPrevious, currentCanGoNext) },
                     onFinish = { released ->
                         val offset = overscrollOffset.finish(released && window.isWindowFocused)
-                        if (offset > 0 && canGoPrevious) currentNavigatePrevious()
-                        if (offset < 0 && canGoNext) currentNavigateNext()
+                        if (offset > 0 && currentCanGoPrevious) currentNavigatePrevious()
+                        if (offset < 0 && currentCanGoNext) currentNavigateNext()
                     },
                 )
-            },
+            }.then(
+                if (enableMouseOverscroll) {
+                    // 鼠标左键横向拖拽：先在 Main 阶段让正文划词/滑块消费，确认未消费后再切到 Initial 接管。
+                    Modifier.pointerInput(overscrollOffset, window.isWindowFocused) {
+                        if (!window.isWindowFocused) return@pointerInput
+                        awaitPointerEventScope {
+                            while (true) {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+                                if (down.type != PointerType.Mouse ||
+                                    currentEvent.type != PointerEventType.Press ||
+                                    !currentEvent.isMousePrimaryActive(down) ||
+                                    !window.isWindowFocused
+                                ) {
+                                    continue
+                                }
+
+                                var dragging = false
+                                var rejected = false
+                                var released = false
+                                try {
+                                    while (true) {
+                                        val pass = if (dragging) PointerEventPass.Initial else PointerEventPass.Main
+                                        val event = awaitPointerEvent(pass)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!window.isWindowFocused) {
+                                            if (dragging) change.consume()
+                                            break
+                                        }
+                                        if (!change.pressed) {
+                                            released = event.isMousePrimaryRelease(change)
+                                            if (dragging) change.consume()
+                                            break
+                                        }
+                                        if (!event.isMousePrimaryActive(change)) {
+                                            if (dragging) change.consume()
+                                            break
+                                        }
+                                        if (rejected) continue
+                                        if (!dragging && change.isConsumed) {
+                                            rejected = true
+                                            continue
+                                        }
+                                        if (event.type != PointerEventType.Move) continue
+
+                                        if (!dragging) {
+                                            val totalDx = change.position.x - down.position.x
+                                            val totalDy = change.position.y - down.position.y
+                                            if (abs(totalDx) <= mouseSlopPx && abs(totalDy) <= mouseSlopPx) {
+                                                continue
+                                            }
+                                            if (abs(totalDy) >= abs(totalDx)) {
+                                                rejected = true
+                                                continue
+                                            }
+                                            val allowed = (totalDx > 0f && currentCanGoPrevious) || (totalDx < 0f && currentCanGoNext)
+                                            if (!allowed) {
+                                                rejected = true
+                                                continue
+                                            }
+                                            dragging = true
+                                            change.consume()
+                                            overscrollOffset.dragBy(
+                                                delta = totalDx - sign(totalDx) * mouseSlopPx,
+                                                previous = currentCanGoPrevious,
+                                                next = currentCanGoNext,
+                                            )
+                                        } else {
+                                            change.consume()
+                                            overscrollOffset.dragBy(
+                                                delta = change.positionChange().x,
+                                                previous = currentCanGoPrevious,
+                                                next = currentCanGoNext,
+                                            )
+                                        }
+                                    }
+                                } finally {
+                                    if (dragging) {
+                                        val commit = released && window.isWindowFocused
+                                        val offset = overscrollOffset.finish(commit)
+                                        if (offset > 0 && currentCanGoPrevious) currentNavigatePrevious()
+                                        if (offset < 0 && currentCanGoNext) currentNavigateNext()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            ),
     ) {
+        val direction by remember(overscrollOffset) {
+            derivedStateOf {
+                when {
+                    overscrollOffset.value > 0.5f -> AnswerPreviewDirection.Previous
+                    overscrollOffset.value < -0.5f -> AnswerPreviewDirection.Next
+                    else -> null
+                }
+            }
+        }
+
         // 左侧相邻回答（上一个），始终存活以避免预览重建闪动。
         if (previousContent != null) {
             Box(
@@ -137,8 +246,8 @@ fun AnswerHorizontalOverscroll(
             }
         }
 
-        // 右侧相邻回答（下一个），始终存活以避免预览重建闪动。
-        if (nextContent != null) {
+        // 右侧相邻回答（下一个），始终存活以避免预览重建闪动；预取未就绪但可按需加载时展示轻量占位。
+        if (nextContent != null || (canGoNext && direction == AnswerPreviewDirection.Next)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -150,7 +259,11 @@ fun AnswerHorizontalOverscroll(
                         )
                     },
             ) {
-                nextContent()
+                if (nextContent != null) {
+                    nextContent()
+                } else {
+                    PendingNextAnswerPreview()
+                }
             }
         }
 
@@ -163,15 +276,6 @@ fun AnswerHorizontalOverscroll(
             content()
         }
 
-        val direction by remember(overscrollOffset) {
-            derivedStateOf {
-                when {
-                    overscrollOffset.value > 0.5f -> AnswerPreviewDirection.Previous
-                    overscrollOffset.value < -0.5f -> AnswerPreviewDirection.Next
-                    else -> null
-                }
-            }
-        }
         if (direction != null) {
             val previous = direction == AnswerPreviewDirection.Previous
             val readyToSwitch = overscrollOffset.isDragging && overscrollOffset.atThreshold
@@ -238,3 +342,37 @@ fun AnswerHorizontalOverscroll(
 
 private const val MAX_HORIZONTAL_OVERSCROLL_DP = 300f
 private const val HORIZONTAL_TRIGGER_THRESHOLD_DP = 46f
+
+@Composable
+private fun PendingNextAnswerPreview() {
+    val tokens = LocalAppSkinTokens.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(tokens.surfaceContainer),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + AppDimens.Space96)
+                .padding(horizontal = AppDimens.PageHorizontalPadding),
+            verticalArrangement = Arrangement.spacedBy(AppDimens.Space16),
+        ) {
+            Text(
+                text = ContentStrings.nextAnswer,
+                color = tokens.onSurface,
+                style = tokens.title2,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = ContentStrings.preparingNextAnswer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(tokens.surface, MaterialTheme.shapes.extraLarge)
+                    .padding(AppDimens.Space20),
+                color = tokens.onSurfaceVariantSummary,
+                style = tokens.main,
+            )
+        }
+    }
+}

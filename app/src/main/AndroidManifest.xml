@@ -57,6 +57,7 @@
                 tools:ignore="DiscouragedApi,LockedOrientationActivity"/>
         <activity
                 android:name=".MainActivity"
+                android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|colorMode|density|fontScale|keyboard|keyboardHidden|navigation|touchscreen"
                 android:exported="true"
                 android:launchMode="singleTask"
                 android:theme="@style/Theme.Zhihu.Starting"

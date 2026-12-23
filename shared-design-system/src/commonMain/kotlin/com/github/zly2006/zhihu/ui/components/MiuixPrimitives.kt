@@ -96,7 +96,7 @@ internal expect object MiuixMenus {
 internal expect object MiuixPrimitives {
     @Composable fun snackbar(data: SnackbarData, modifier: Modifier)
 
-    @Composable fun pullToRefresh(isRefreshing: Boolean, onRefresh: () -> Unit, modifier: Modifier, contentPadding: PaddingValues, content: @Composable BoxScope.() -> Unit)
+    @Composable fun pullToRefresh(isRefreshing: Boolean, onRefresh: () -> Unit, modifier: Modifier, contentPadding: PaddingValues, refreshEnabled: Boolean, content: @Composable BoxScope.() -> Unit)
 
     @Composable fun card(modifier: Modifier, onClick: (() -> Unit)?, shape: Shape?, containerColor: Color?, contentColor: Color?, content: @Composable ColumnScope.() -> Unit)
 

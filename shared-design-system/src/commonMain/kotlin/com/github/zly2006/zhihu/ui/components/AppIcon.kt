@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 
 /** 仅替换已确认的同义图标，品牌与业务图标保留原图。 */
@@ -53,13 +54,19 @@ fun AppIcon(
 }
 
 @Composable
-fun AppVerticalChevron(up: Boolean, contentDescription: String?, tint: Color = LocalContentColor.current) {
+fun AppVerticalChevron(
+    up: Boolean,
+    contentDescription: String?,
+    tint: Color = LocalContentColor.current,
+    size: Dp? = null,
+) {
     if (settingSkinIsMiuix()) {
         // Miuix 的 Expand 图标表示全屏；旋转方向抵消 RTL 镜像，保持纵向箭头语义。
         val rotation = (if (up) -90f else 90f) * (if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f)
-        AppIcon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription, Modifier.rotate(rotation), tint)
+        val iconModifier = (if (size != null) Modifier.size(size) else Modifier).rotate(rotation)
+        AppIcon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription, iconModifier, tint)
     } else {
-        AppIcon(if (up) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription, Modifier.size(AppDimens.IconSizeMedium), tint)
+        AppIcon(if (up) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription, Modifier.size(size ?: AppDimens.IconSizeMedium), tint)
     }
 }
 

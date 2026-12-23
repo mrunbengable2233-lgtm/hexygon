@@ -19,8 +19,10 @@ package com.github.zly2006.zhihu.markdown
 
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import com.hrm.markdown.renderer.MarkdownTextSearchState
 import com.hrm.markdown.renderer.rememberMarkdownTextSearchBringIntoViewSpec
@@ -53,6 +55,46 @@ class MarkdownSearchState internal constructor(
     fun clear() = rendererState.clear()
 
     @Composable
-    fun rememberBringIntoViewSpec(obscuredTopPx: Float, obscuredBottomPx: Float, fallback: BringIntoViewSpec): BringIntoViewSpec =
-        rememberMarkdownTextSearchBringIntoViewSpec(rendererState, obscuredTopPx, obscuredBottomPx, fallback)
+    fun rememberBringIntoViewSpec(
+        obscuredTopPx: Float,
+        obscuredBottomPx: () -> Float,
+        fallback: BringIntoViewSpec,
+    ): BringIntoViewSpec {
+        val currentObscuredBottomPx by rememberUpdatedState(obscuredBottomPx)
+        val currentFallback by rememberUpdatedState(fallback)
+        val rawContainerSize = remember { floatArrayOf(0f) }
+        val fallbackAdapter = remember(rawContainerSize) {
+            object : BringIntoViewSpec {
+                override fun calculateScrollDistance(
+                    offset: Float,
+                    size: Float,
+                    containerSize: Float,
+                ): Float = currentFallback.calculateScrollDistance(offset, size, rawContainerSize[0])
+            }
+        }
+        val searchSpec = rememberMarkdownTextSearchBringIntoViewSpec(
+            state = rendererState,
+            obscuredTopPx = obscuredTopPx,
+            obscuredBottomPx = 0f,
+            fallback = fallbackAdapter,
+        )
+        return remember(searchSpec, rawContainerSize) {
+            object : BringIntoViewSpec {
+                override fun calculateScrollDistance(
+                    offset: Float,
+                    size: Float,
+                    containerSize: Float,
+                ): Float {
+                    val previous = rawContainerSize[0]
+                    rawContainerSize[0] = containerSize
+                    return try {
+                        val effectiveContainerSize = (containerSize - currentObscuredBottomPx()).coerceAtLeast(0f)
+                        searchSpec.calculateScrollDistance(offset, size, effectiveContainerSize)
+                    } finally {
+                        rawContainerSize[0] = previous
+                    }
+                }
+            }
+        }
+    }
 }

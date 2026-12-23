@@ -44,7 +44,7 @@
     <string name="display_reading">显示与阅读</string>
     <string name="appearance">外观</string>
     <string name="navigation_interaction">导航与交互</string>
-    <string name="navigation_description">启动页、底栏、返回手势、分享与搜索</string>
+    <string name="navigation_description">启动页、底栏、返回手势、外接键鼠、分享与搜索</string>
     <string name="reading_layout">阅读与排版</string>
     <string name="reading_playback">朗读与播放</string>
     <string name="reading_playback_description">朗读内容模板、评论、播放队列与条目过渡</string>

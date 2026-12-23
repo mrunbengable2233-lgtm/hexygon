@@ -75,6 +75,7 @@ import com.github.zly2006.zhihu.runtime.platform.rememberUserMessageSink
 import com.github.zly2006.zhihu.ui.LocalSelectedContentDestination
 import com.github.zly2006.zhihu.ui.rememberObservedSetting
 import com.github.zly2006.zhihu.ui.subscreens.FEED_CARD_STYLE_PREFERENCE_KEY
+import com.github.zly2006.zhihu.ui.subscreens.ReadingTextPreferences
 import io.ktor.util.PlatformUtils
 import kotlinx.coroutines.flow.first
 
@@ -84,6 +85,11 @@ const val FEED_CARD_PREVIEW_OPEN_TAG = "feed_card_preview_open"
 
 /** 实际承载内容的底色；透明分割线条目继承列表提供的背景。 */
 val LocalFeedItemSurfaceColor = compositionLocalOf { Color.Unspecified }
+
+/** 列表容器统一观察并向下提供卡片展示偏好，避免每张卡片各自注册设置监听。 */
+internal val LocalShowFeedThumbnail = compositionLocalOf<Boolean?> { null }
+internal val LocalUsesFeedCards = compositionLocalOf<Boolean?> { null }
+internal val LocalFeedReadingTextPreferences = compositionLocalOf<ReadingTextPreferences?> { null }
 
 /**
  * 两套皮肤共用完整标题、摘要和作者层级；卡片与分割线外观均支持长按预览列表内容。
@@ -113,7 +119,6 @@ fun FeedCard(
     val navigator = LocalNavigator.current
     val uriHandler = LocalUriHandler.current
     val userMessages = rememberUserMessageSink()
-    val settings = rememberSettingsStore()
     val selectedDestination = LocalSelectedContentDestination.current
     var showMenu by remember { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
@@ -140,9 +145,12 @@ fun FeedCard(
                 }.build()
         }
     }
-    val showFeedThumbnail by rememberObservedSetting(settings, "showFeedThumbnail") {
+    val showFeedThumbnail = LocalShowFeedThumbnail.current ?: rememberObservedSetting(
+        rememberSettingsStore(),
+        "showFeedThumbnail",
+    ) {
         getBoolean("showFeedThumbnail", true)
-    }
+    }.value
     val pinImages = (item.feed?.target as? Feed.PinTarget)
         ?.content
         ?.filterIsInstance<DataHolder.Pin.ContentImage>()
@@ -232,13 +240,12 @@ fun FeedCard(
 }
 
 @Composable
-fun usesFeedCards(): Boolean {
-    val settings = rememberSettingsStore()
-    val cards by rememberObservedSetting(settings, FEED_CARD_STYLE_PREFERENCE_KEY) {
-        getString(FEED_CARD_STYLE_PREFERENCE_KEY, "card") != "divider"
-    }
-    return cards
-}
+fun usesFeedCards(): Boolean = LocalUsesFeedCards.current ?: rememberObservedSetting(
+    rememberSettingsStore(),
+    FEED_CARD_STYLE_PREFERENCE_KEY,
+) {
+    getString(FEED_CARD_STYLE_PREFERENCE_KEY, "card") != "divider"
+}.value
 
 /** 统一列表条目的外观与内外间距。 */
 @Composable

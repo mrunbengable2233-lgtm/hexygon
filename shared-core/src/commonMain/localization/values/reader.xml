@@ -44,7 +44,7 @@
     <string name="display_reading">Display and reading</string>
     <string name="appearance">Appearance</string>
     <string name="navigation_interaction">Navigation and interaction</string>
-    <string name="navigation_description">Start page, bottom bar, back gestures, sharing, and search</string>
+    <string name="navigation_description">Start page, bottom bar, back gestures, keyboard and mouse, sharing, and search</string>
     <string name="reading_layout">Reading and typography</string>
     <string name="reading_playback">Read aloud and playback</string>
     <string name="reading_playback_description">Read-aloud templates, comments, queue, and transitions</string>

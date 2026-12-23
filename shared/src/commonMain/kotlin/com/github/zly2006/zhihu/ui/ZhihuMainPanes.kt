@@ -58,6 +58,7 @@ import com.github.zly2006.zhihu.reading.ReadingQueueItem
 import com.github.zly2006.zhihu.theme.LocalAppSkinTokens
 import com.github.zly2006.zhihu.theme.LocalAppTheme
 import com.github.zly2006.zhihu.ui.components.CompactReadingPlayerButton
+import com.github.zly2006.zhihu.ui.components.LocalPageTurnPriority
 import com.github.zly2006.zhihu.ui.components.PageTurnFab
 import com.github.zly2006.zhihu.ui.components.ReadingPlayerBar
 import com.github.zly2006.zhihu.ui.components.ReadingQueueSheet
@@ -89,6 +90,7 @@ internal fun ZhihuMainDetailPane(
     navTransition: NavTransition,
     navEffects: NavDisplayEffects,
     swipeBack: NavSwipeDirection,
+    articleSwipeBack: NavSwipeDirection,
     reloadBottomBarPreferences: () -> Unit,
     blocklistSettingsNlpContent: @Composable (onNavigateBack: () -> Unit) -> Unit,
 ) {
@@ -103,12 +105,16 @@ internal fun ZhihuMainDetailPane(
     )
     val paneModifier = modifier.retainVisibleConstraints(visible)
     val layoutDirection = LocalLayoutDirection.current
+    // 平板双栏分屏下右侧详情栏不响应侧滑退栈，避免横拖误退回 EmptyDetail。
+    val detailSwipeBack = if (layout.showListDetail) NavSwipeDirection.None else swipeBack
+    val detailArticleSwipeBack = if (layout.showListDetail) NavSwipeDirection.None else articleSwipeBack
     CompositionLocalProvider(
         LocalLifecycleOwner provides lifecycleOwner,
         LocalNavigationEventDispatcherOwner provides dispatcherOwner,
         LocalArticleNavHost provides detailHost,
         LocalNavigator provides navigator,
         LocalSelectedContentDestination provides selectedContentDestination,
+        LocalPageTurnPriority provides if (visible) 1 else 0,
     ) {
         AppNavDisplay(
             navHost = detailHost,
@@ -155,7 +161,8 @@ internal fun ZhihuMainDetailPane(
                 navHost = detailHost,
                 currentDestination = detailHost.top,
                 innerPadding = PaddingValues(),
-                swipeBack = swipeBack,
+                swipeBack = detailSwipeBack,
+                articleSwipeBack = detailArticleSwipeBack,
                 reloadBottomBarPreferences = reloadBottomBarPreferences,
                 blocklistSettingsNlpContent = blocklistSettingsNlpContent,
             )

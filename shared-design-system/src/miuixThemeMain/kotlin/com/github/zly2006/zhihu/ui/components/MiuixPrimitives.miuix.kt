@@ -32,11 +32,17 @@ import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -99,18 +105,37 @@ internal actual object MiuixPrimitives {
     }
 
     @Composable
-    actual fun pullToRefresh(isRefreshing: Boolean, onRefresh: () -> Unit, modifier: Modifier, contentPadding: PaddingValues, content: @Composable BoxScope.() -> Unit) {
+    actual fun pullToRefresh(
+        isRefreshing: Boolean,
+        onRefresh: () -> Unit,
+        modifier: Modifier,
+        contentPadding: PaddingValues,
+        refreshEnabled: Boolean,
+        content: @Composable BoxScope.() -> Unit,
+    ) {
         val state = rememberMiuixPullToRefreshState()
+        val currentRefreshEnabled by rememberUpdatedState(refreshEnabled)
+        val currentOnRefresh by rememberUpdatedState(onRefresh)
+        val disableGate = remember {
+            object : NestedScrollConnection {
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+                    if (!currentRefreshEnabled && source == NestedScrollSource.UserInput && available.y > 0f) {
+                        Offset(0f, available.y)
+                    } else {
+                        Offset.Zero
+                    }
+            }
+        }
         CompositionLocalProvider(LocalPullToRefreshIndicatorVisible provides (state.refreshState != RefreshState.Idle)) {
             MiuixPullToRefresh(
                 isRefreshing = isRefreshing,
-                onRefresh = onRefresh,
+                onRefresh = { if (currentRefreshEnabled) currentOnRefresh() },
                 modifier = modifier,
                 pullToRefreshState = state,
                 contentPadding = contentPadding,
                 refreshTexts = listOf(WidgetsStrings.refreshPull, WidgetsStrings.refreshRelease, WidgetsStrings.refreshing, WidgetsStrings.refreshComplete),
             ) {
-                Box(Modifier.fillMaxSize()) { content() }
+                Box(Modifier.fillMaxSize().nestedScroll(disableGate)) { content() }
             }
         }
     }
